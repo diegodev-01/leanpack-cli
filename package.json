@@ -1,0 +1,29 @@
+{
+  "name": "leanpack",
+  "version": "1.0.0",
+  "description": "A cli tool to inspect, optimize, upload & make a savings report",
+  "license": "MIT",
+  "author": "diegodev-01",
+  "type": "module",
+  "main": "./dist/cli.js",
+  "bin": {
+    "leanpack": "./dist/cli.js"
+  },
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx watch src/cli.ts",
+    "start": "node dist/cli.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
