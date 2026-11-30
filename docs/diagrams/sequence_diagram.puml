@@ -1,0 +1,34 @@
+@startuml  sequence_diagram.puml
+skinparam shadowing false
+autonumber
+
+actor Usuario
+participant "CLI" as CLI
+participant "ProjectInspector" as Inspector
+participant "BundleOptimizer" as Optimizer
+participant "S3Uploader" as S3
+participant "SizeReporter" as Reporter
+
+Usuario -> CLI : ejecutar comando (ruta, bucket, flags)
+CLI -> Inspector : scanDirectory(ruta)
+Inspector --> CLI : InspectionReport (peso inicial, deps, archivos basura)
+
+CLI -> Optimizer : pruneUnwantedFiles(archivos, reglas)
+Optimizer -> Optimizer : buildBundle(entryPoints, config)
+Optimizer -> Optimizer : createArchive(archivosLimpios, salida)
+Optimizer --> CLI : ArchiveInfo (ruta .zip, peso optimizado)
+
+alt --no-upload no activo
+    CLI -> S3 : uploadArtifact(archivoZip, bucket, key)
+    S3 --> CLI : UploadResult (s3Uri, etag)
+end
+
+CLI -> Reporter : generateReport(inspectionReport, archiveInfo, uploadResult)
+Reporter -> Reporter : printConsole(report)
+opt --json activo
+    Reporter -> Reporter : exportJson(report, rutaJson)
+end
+Reporter --> CLI : Report
+
+CLI --> Usuario : Resumen final y código de salida
+@enduml

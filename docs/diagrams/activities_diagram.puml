@@ -1,0 +1,61 @@
+@startuml activities_diagram.puml
+skinparam shadowing false
+
+start
+:Parsear argumentos y opciones CLI;
+
+if (¿La ruta del proyecto existe?) then (no)
+    :Mostrar error: carpeta no encontrada;
+    :Salir con código 1;
+    stop
+else (sí)
+endif
+
+:Escanear proyecto y medir peso inicial;
+:Detectar dependencias pesadas y archivos basura;
+:Limpiar archivos innecesarios y generar bundle optimizado;
+
+if (¿Se generó el paquete sin errores?) then (no)
+    :Mostrar error de empaquetado;
+    :Limpiar archivos temporales si existen;
+    :Salir con código 1;
+    stop
+else (sí)
+endif
+
+if (¿La bandera --no-upload está activa?) then (sí)
+    :Omitir subida a S3;
+else (no)
+    if (¿Hay bucket configurado y credenciales válidas?) then (no)
+        :Mostrar error de configuración/permisos S3;
+        :Salir con código 1;
+        stop
+    else (sí)
+        :Subir paquete a S3;
+        if (¿Subida exitosa?) then (no)
+            :Mostrar error al subir a S3;
+            :Salir con código 1;
+            stop
+        else (sí)
+            :Registrar URI y metadatos del objeto;
+        endif
+    endif
+endif
+
+:Calcular reducción de peso y generar reporte;
+:Imprimir reporte en consola;
+
+if (¿Se pidió exportar JSON?) then (sí)
+    :Guardar reporte en archivo JSON;
+else (no)
+endif
+
+if (¿Supera --max-mb y está activo modo estricto?) then (sí)
+    :Advertir umbral excedido;
+    :Salir con código 1;
+    stop
+else (no)
+    :Salir con código 0;
+    stop
+endif
+@enduml

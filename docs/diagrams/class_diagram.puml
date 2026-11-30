@@ -1,0 +1,114 @@
+@startuml class_diagram.puml
+top to bottom direction
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+skinparam packageStyle rectangle
+skinparam nodesep 30
+skinparam ranksep 45
+
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #2C3E50
+  ArrowColor #2C3E50
+}
+
+package "Entrada" {
+  class CLI {
+    +parseArgs(argv : string[]) : CliOptions
+    +run(options : CliOptions) : number
+  }
+}
+
+package "Procesamiento y optimizacion" {
+  class ProjectInspector {
+    +scanDirectory(path : string) : InspectionReport
+    +findHeavyDependencies(lockOrPkg : string) : DependencyInfo[]
+    +findUnnecessaryFiles(files : FileInfo[]) : FileInfo[]
+  }
+
+  class BundleOptimizer {
+    +buildBundle(entryPoints : string[], config : BundleConfig) : BundleResult
+    +pruneUnwantedFiles(files : FileInfo[], rules : PruneRules) : FileInfo[]
+    +createArchive(files : FileInfo[], outputPath : string) : ArchiveInfo
+  }
+
+  class S3Uploader {
+    +uploadArtifact(filePath : string, bucket : string, key : string) : UploadResult
+    +attachMetadata(key : string, metrics : UploadMetrics) : void
+  }
+
+  class SizeReporter {
+    +generateReport(beforeStats : SizeStats, afterStats : SizeStats, uploadInfo : UploadResult) : Report
+    +printConsole(report : Report) : void
+    +exportJson(report : Report, outPath : string) : void
+  }
+}
+
+package "Modelos y resultados" {
+  class InspectionReport {
+    +totalBytes : number
+    +dependencies : DependencyInfo[]
+    +unnecessaryFiles : FileInfo[]
+  }
+
+  class Report {
+    +originalBytes : number
+    +optimizedBytes : number
+    +reductionPercent : number
+    +s3Uri : string
+    +topOffenders : string[]
+  }
+
+  class DependencyInfo <<DTO>> {
+    +name : string
+    +version : string
+    +sizeBytes : number
+  }
+
+  class FileInfo <<DTO>> {
+    +path : string
+    +sizeBytes : number
+    +isUnnecessary : boolean
+  }
+
+  class BundleResult <<DTO>> {
+    +outputDir : string
+    +files : FileInfo[]
+    +totalBytes : number
+  }
+
+  class ArchiveInfo <<DTO>> {
+    +archivePath : string
+    +sizeBytes : number
+  }
+
+  class UploadResult <<DTO>> {
+    +bucket : string
+    +key : string
+    +s3Uri : string
+    +etag : string
+  }
+}
+
+' Orquestacion desde CLI
+CLI ..> ProjectInspector : solicita inspeccion
+CLI ..> BundleOptimizer : solicita empaquetado
+CLI ..> S3Uploader : solicita subida
+CLI ..> SizeReporter : solicita reporte
+
+' Flujo de datos y salidas
+ProjectInspector ..> InspectionReport : crea
+BundleOptimizer ..> BundleResult : crea
+BundleOptimizer ..> ArchiveInfo : crea
+BundleOptimizer ..> S3Uploader : entrega artefacto
+S3Uploader ..> UploadResult : crea
+SizeReporter ..> Report : genera
+
+' Composiciones / asociaciones de datos
+InspectionReport *-- "0..*" DependencyInfo
+InspectionReport *-- "0..*" FileInfo
+BundleResult *-- "0..*" FileInfo
+Report --> UploadResult : referencia
+
+@enduml

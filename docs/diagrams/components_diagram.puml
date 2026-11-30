@@ -1,0 +1,20 @@
+@startuml components_diagram.puml
+skinparam shadowing false
+left to right direction
+
+node "Entorno Local / Runner CI/CD" {
+  component [CLI (sls-analyze)] as CLI
+  folder "Proyecto Serverless\n(src, package.json, node_modules)" as ProjectDir
+  artifact "Paquete Optimizado\n(bundle.zip)" as ZipArtifact
+  file "Reporte\n(consola / report.json)" as ReportOut
+}
+
+cloud "AWS Cloud" {
+  database "Amazon S3 Bucket\n(s3://bucket-artefactos)" as S3Bucket
+}
+
+CLI --> ProjectDir : lee y escanea archivos
+CLI --> ZipArtifact : genera paquete limpio
+CLI --> ReportOut : escribe metricas
+CLI --> S3Bucket : sube artefacto (AWS SDK / HTTPS)
+@enduml
