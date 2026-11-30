@@ -1,3 +1,6 @@
 # Ignore node_modules and environment files
 node_modules
 .env
+
+# distribution files
+dist

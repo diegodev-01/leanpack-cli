@@ -7,7 +7,7 @@
     "target": "esnext",
     "lib": ["esnext"],
     "types": ["node"],
-
+    "typeRoots": ["./node_modules/@types"],
     "sourceMap": true,
     "declaration": true,
     "declarationMap": true,
