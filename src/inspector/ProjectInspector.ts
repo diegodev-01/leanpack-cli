@@ -4,6 +4,7 @@ import type {
   DependencyWeight,
   InspectOptions,
   InspectionReport,
+  PackageUsage,
   UnnecessaryItem,
   UnnecessaryReason,
 } from "./types.js";
@@ -58,8 +59,108 @@ interface WalkSummary {
   directoryCount: number;
 }
 
+const IGNORED_SOURCE_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".github",
+  ".gitlab",
+  ".vscode",
+  ".idea",
+  ".nyc_output",
+  "coverage",
+  "dist",
+  "build",
+  "out",
+  ".next",
+]);
+
+const SOURCE_FILE_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".mts",
+  ".cts",
+]);
+
 export class ProjectInspector {
   constructor(private readonly topDependenciesLimit = 10) {}
+
+  private escapeRegExp(value: string): string {
+    return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
+  private normalizePackageName(specifier: string): string | undefined {
+    if (
+      !specifier ||
+      specifier.startsWith(".") ||
+      specifier.startsWith("/") ||
+      specifier.startsWith("node:")
+    ) {
+      return undefined;
+    }
+
+    const parts = specifier.split("/");
+
+    if (specifier.startsWith("@")) {
+      if (parts.length < 2) {
+        return undefined;
+      }
+      return `${parts[0]}/${parts[1]}`;
+    }
+
+    return parts[0];
+  }
+
+  private extractSpecifiersFromCode(content: string): string[] {
+    const specifiers: string[] = [];
+    const patterns = [
+      /\bimport\s+(?:type\s+)?[\s\S]*?\s+from\s+["']([^"']+)["']/g,
+      /\bimport\s+["']([^"']+)["']/g,
+      /\bexport\s+(?:type\s+)?[\s\S]*?\s+from\s+["']([^"']+)["']/g,
+      /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
+      /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g,
+    ];
+
+    for (const regex of patterns) {
+      for (const match of content.matchAll(regex)) {
+        if (match[1]) {
+          specifiers.push(match[1].trim());
+        }
+      }
+    }
+    return specifiers;
+  }
+
+  private async collectSourceFiles(currentPath: string): Promise<string[]> {
+    const entries = await fs.readdir(currentPath, { withFileTypes: true });
+    const sourceFiles: string[] = [];
+
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+
+      const fullPath = path.join(currentPath, entry.name);
+
+      if (entry.isDirectory()) {
+        if (IGNORED_SOURCE_DIRS.has(entry.name)) {
+          continue;
+        }
+        const nestedFiles = await this.collectSourceFiles(fullPath);
+        sourceFiles.push(...nestedFiles);
+      } else if (entry.isFile()) {
+        const ext = path.extname(entry.name);
+        if (SOURCE_FILE_EXTENSIONS.has(ext)) {
+          sourceFiles.push(fullPath);
+        }
+      }
+    }
+
+    return sourceFiles;
+  }
 
   async inspect(
     targetPath: string,
@@ -68,16 +169,92 @@ export class ProjectInspector {
     const rootPath = path.resolve(targetPath);
     const warnings: string[] = [];
     const unnecessaryFiles: UnnecessaryItem[] = [];
+    const usedPackages: PackageUsage[] = [];
+    const unusedPackages: PackageUsage[] = [];
 
-    const hasPackageJson = await this.exists(
-      path.join(rootPath, "package.json"),
-    );
     const nodeModulesPath = path.join(rootPath, "node_modules");
     const hasNodeModules = await this.exists(nodeModulesPath);
+    const packageJsonPath = path.join(rootPath, "package.json");
+    const hasPackageJson = await this.exists(packageJsonPath);
+
+    const sourceFiles = await this.collectSourceFiles(rootPath);
+
+    const detectedPackages = new Set<string>();
+
+    for (const filePath of sourceFiles) {
+      const content = await fs.readFile(filePath, "utf-8");
+      const specifiers = this.extractSpecifiersFromCode(content);
+
+      for (const specifier of specifiers) {
+        const pkgName = this.normalizePackageName(specifier);
+        if (pkgName) {
+          detectedPackages.add(pkgName);
+        }
+      }
+    }
 
     if (!hasPackageJson) {
       warnings.push("No se encontró package.json en la raíz del proyecto.");
+    } else {
+      try {
+        const rawContent = await fs.readFile(packageJsonPath, "utf-8");
+        const packageJson = JSON.parse(rawContent) as {
+          dependencies?: Record<string, string>;
+          devDependencies?: Record<string, string>;
+          scripts?: Record<string, string>;
+        };
+
+        const declaredEntries: PackageUsage[] = [
+          ...Object.keys(packageJson.dependencies ?? {}).map((name) => ({
+            name,
+            section: "dependencies" as const,
+          })),
+          ...Object.keys(packageJson.devDependencies ?? {}).map((name) => ({
+            name,
+            section: "devDependencies" as const,
+          })),
+        ];
+
+        const scriptsText = JSON.stringify(packageJson.scripts ?? {});
+        const hasTsConfig = await this.exists(
+          path.join(rootPath, "tsconfig.json"),
+        );
+        const hasTsSourceFiles = sourceFiles.some((filePath) =>
+          /\.(ts|tsx|mts|cts)$/i.test(filePath),
+        );
+        const ignoredAsTooling = new Set<string>();
+
+        for (const pkg of declaredEntries) {
+          const isTypesPackage = pkg.name.startsWith("@types/");
+          const isImplicitTypescript =
+            pkg.name === "typescript" && (hasTsConfig || hasTsSourceFiles);
+          const mentionedInScripts =
+            scriptsText.includes(pkg.name) ||
+            (!pkg.name.startsWith("@") &&
+              new RegExp(`\\b${this.escapeRegExp(pkg.name)}\\b`).test(
+                scriptsText,
+              ));
+
+          if (isTypesPackage || isImplicitTypescript || mentionedInScripts) {
+            ignoredAsTooling.add(pkg.name);
+          }
+        }
+
+        for (const pkg of declaredEntries) {
+          if (
+            detectedPackages.has(pkg.name) ||
+            ignoredAsTooling.has(pkg.name)
+          ) {
+            usedPackages.push(pkg);
+          } else {
+            unusedPackages.push(pkg);
+          }
+        }
+      } catch {
+        warnings.push("No se pudo leer o parsear package.json.");
+      }
     }
+
     if (!hasNodeModules) {
       warnings.push(
         "No se encontró node_modules; el peso medido solo refleja código fuente.",
@@ -118,6 +295,8 @@ export class ProjectInspector {
       unnecessaryFiles,
       unnecessaryBytes,
       heavyDependencies,
+      usedPackages,
+      unusedPackages,
       warnings,
     };
   }

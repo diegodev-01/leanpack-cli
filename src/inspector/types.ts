@@ -18,6 +18,11 @@ export interface DependencyWeight {
   sizeBytes: number;
 }
 
+export interface PackageUsage {
+  name: string;
+  section: "dependencies" | "devDependencies";
+}
+
 export interface InspectionProgress {
   phase: "scanning" | "dependencies";
   currentLabel: string;
@@ -40,5 +45,7 @@ export interface InspectionReport {
   unnecessaryFiles: UnnecessaryItem[];
   unnecessaryBytes: number;
   heavyDependencies: DependencyWeight[];
+  usedPackages: PackageUsage[];
+  unusedPackages: PackageUsage[];
   warnings: string[];
 }

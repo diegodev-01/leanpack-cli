@@ -151,8 +151,41 @@ program
       `Archivos/carpetas prescindibles: ${report.unnecessaryFiles.length} (${formatMb(report.unnecessaryBytes)})`,
     );
 
+    if (report.usedPackages.length === 0) {
+      console.log("\nDependencias usadas: ninguna detectada.");
+    } else {
+      console.log(
+        `\nDependencias de produccion usadas:\n- ${
+          report.usedPackages
+            .filter((pkg) => pkg.section === "dependencies")
+            .map((pkg) => pkg.name)
+            .join("\n- ") || "ninguna"
+        }`,
+      );
+      console.log(
+        `\nDependencias de desarrollo usadas:\n- ${
+          report.usedPackages
+            .filter((pkg) => pkg.section === "devDependencies")
+            .map((pkg) => pkg.name)
+            .join("\n- ") || "ninguna"
+        }`,
+        "\n",
+      );
+    }
+
+    if (report.unusedPackages.length === 0) {
+      console.log("Dependencias no usadas: ninguna detectada.");
+    } else {
+      console.log("Dependencias no usadas (candidatas a revisar):");
+      for (const pkg of report.unusedPackages) {
+        console.log(`- ${pkg.name} (${pkg.section})`);
+      }
+    }
+
     if (options.verbose && report.unnecessaryFiles.length > 0) {
-      console.log("\nDetalle de prescindibles:");
+      console.log(
+        `\nDetalle de prescindibles(Peso total: ${formatMb(report.unnecessaryBytes)}):`,
+      );
       for (const item of report.unnecessaryFiles) {
         console.log(
           `  - [${item.reason}] ${item.relativePath} (${formatMb(item.sizeBytes)})`,
