@@ -2,6 +2,9 @@
 import { Command, InvalidArgumentError } from "commander";
 import fs from "node:fs";
 import path from "node:path";
+import readline from "node:readline";
+import { ProjectInspector } from "./inspector/ProjectInspector.js";
+import { createProgressBar } from "./lib/utils/progress-bar.js";
 
 export interface CliOptions {
   bucket?: string;
@@ -9,6 +12,7 @@ export interface CliOptions {
   upload: boolean;
   json?: string | boolean;
   maxMb?: number;
+  verbose: boolean;
 }
 
 function parseMaxMb(value: string): number {
@@ -18,6 +22,54 @@ function parseMaxMb(value: string): number {
   }
   return parsedValue;
 }
+
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function createSpinner() {
+  const frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+  let frameIndex = 0;
+  let lastText = "";
+  let interval: ReturnType<typeof setInterval> | undefined;
+  const isTty = Boolean(process.stdout.isTTY);
+
+  const render = (text: string) => {
+    lastText = text;
+    if (!isTty) return;
+    readline.cursorTo(process.stdout, 0);
+    readline.clearLine(process.stdout, 0);
+    process.stdout.write(`${frames[frameIndex]} ${text}`);
+  };
+
+  return {
+    update(text: string) {
+      if (!interval && isTty) {
+        interval = setInterval(() => {
+          frameIndex = (frameIndex + 1) % frames.length;
+          render(lastText);
+        }, 80);
+      }
+      if (isTty) {
+        render(text);
+      } else if (text !== lastText) {
+        lastText = text;
+        console.log(text);
+      }
+    },
+    stop() {
+      if (interval) {
+        clearInterval(interval);
+        interval = undefined;
+      }
+      if (isTty) {
+        readline.cursorTo(process.stdout, 0);
+        readline.clearLine(process.stdout, 0);
+      }
+    },
+  };
+}
+
 const program = new Command();
 
 program
@@ -39,7 +91,12 @@ program
     "Umbral máximo permitido en MB (código de salida 1 si excede)",
     parseMaxMb,
   )
-  .action((targetPath: string, options: CliOptions) => {
+  .option(
+    "--verbose",
+    "Mostrar información detallada durante la ejecución",
+    false,
+  )
+  .action(async (targetPath: string, options: CliOptions) => {
     const resolvedPath = path.resolve(process.cwd(), targetPath);
 
     if (
@@ -50,18 +107,75 @@ program
     }
 
     if (options.upload && !options.bucket) {
-      program.error("El bucket de S3 es requerido, debes indicar --bucket <bucket> o usar --no-upload.");
+      program.error(
+        "El bucket de S3 es requerido, debes indicar --bucket <bucket> o usar --no-upload.",
+      );
     }
 
-    console.log("LeanPack inicializado correctamente");
-    console.log({
-      targetPath: resolvedPath,
-      bucket: options.bucket ?? null,
-      prefix: options.prefix ?? "",
-      upload: options.upload,
-      json: options.json ?? false,
-      maxMb: options.maxMb ?? null,
-    });
+    const spinner = createSpinner();
+    const progressBar = !options.verbose ? createProgressBar() : undefined;
+    const inspector = new ProjectInspector(options.verbose ? 20 : 10);
+
+    let report;
+    try {
+      progressBar?.update(5, "Iniciando inspección...");
+      report = await inspector.inspect(resolvedPath, {
+        onProgress(progress) {
+          if (!progressBar) return;
+
+          if (progress.phase === "scanning") {
+            const scanPercent =
+              5 + Math.min(60, (progress.fileCount / 500) * 60);
+            progressBar.update(
+              scanPercent,
+              `Escaneando (${progress.fileCount} archivos)`,
+            );
+          } else {
+            // Avance de 65% a 98% midiendo dependencias
+            const measured = progress.dependenciesMeasured ?? 0;
+            const depPercent = 65 + Math.min(33, (measured / 150) * 33);
+            progressBar.update(depPercent, `Dependencias (${measured})`);
+          }
+        },
+      });
+      progressBar?.update(100, "Listo");
+    } finally {
+      progressBar?.stop();
+    }
+
+    console.log(`Proyecto: ${report.rootPath}`);
+    console.log(
+      `Peso total: ${formatMb(report.totalBytes)} (${report.fileCount} archivos, ${report.directoryCount} carpetas)`,
+    );
+    console.log(
+      `Archivos/carpetas prescindibles: ${report.unnecessaryFiles.length} (${formatMb(report.unnecessaryBytes)})`,
+    );
+
+    if (options.verbose && report.unnecessaryFiles.length > 0) {
+      console.log("\nDetalle de prescindibles:");
+      for (const item of report.unnecessaryFiles) {
+        console.log(
+          `  - [${item.reason}] ${item.relativePath} (${formatMb(item.sizeBytes)})`,
+        );
+      }
+    }
+
+    if (report.heavyDependencies.length > 0) {
+      const depsToShow = options.verbose
+        ? report.heavyDependencies
+        : report.heavyDependencies.slice(0, 5);
+      console.log("\nDependencias más pesadas:");
+      for (const dep of depsToShow) {
+        console.log(`  - ${dep.name}: ${formatMb(dep.sizeBytes)}`);
+      }
+    }
+
+    if (report.warnings.length > 0) {
+      console.log("\nAvisos:");
+      for (const warning of report.warnings) {
+        console.log(`  ! ${warning}`);
+      }
+    }
   });
 
 program.parseAsync(process.argv).catch((error: unknown) => {

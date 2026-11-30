@@ -1,0 +1,44 @@
+export type UnnecessaryReason =
+  | "version-control"
+  | "tests-coverage"
+  | "source-maps"
+  | "documentation"
+  | "env-secrets"
+  | "editor-os-cache";
+
+export interface UnnecessaryItem {
+  relativePath: string;
+  sizeBytes: number;
+  isDirectory: boolean;
+  reason: UnnecessaryReason;
+}
+
+export interface DependencyWeight {
+  name: string;
+  sizeBytes: number;
+}
+
+export interface InspectionProgress {
+  phase: "scanning" | "dependencies";
+  currentLabel: string;
+  fileCount: number;
+  directoryCount: number;
+  dependenciesMeasured?: number;
+}
+
+export interface InspectOptions {
+  onProgress?: (progress: InspectionProgress) => void;
+}
+
+export interface InspectionReport {
+  rootPath: string;
+  totalBytes: number;
+  fileCount: number;
+  directoryCount: number;
+  hasPackageJson: boolean;
+  hasNodeModules: boolean;
+  unnecessaryFiles: UnnecessaryItem[];
+  unnecessaryBytes: number;
+  heavyDependencies: DependencyWeight[];
+  warnings: string[];
+}
