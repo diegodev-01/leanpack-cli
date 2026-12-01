@@ -1,7 +1,5 @@
 export type BundleConfig = {
-  entryPoints: string[];
   mode: "bundle" | "copy";
-  outputDir: string;
   target?: string;
   format?: "cjs" | "esm";
   minify?: boolean;

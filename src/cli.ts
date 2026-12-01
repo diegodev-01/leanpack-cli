@@ -3,9 +3,16 @@ import { Command, InvalidArgumentError } from "commander";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import os from "node:os";
 import { ProjectInspector } from "./inspector/ProjectInspector.js";
-import { createProgressBar } from "./lib/utils/progress-bar.js";
 import { exportJson } from "./lib/utils/json-export.js";
+import { createProgressBar } from "./lib/utils/progress-bar.js";
+import {
+  buildBundle,
+  cleanupTempDir,
+  createArchive,
+  pruneUnwantedFiles,
+} from "./modules/bundle-optimizer/bundle-optimizer.js";
 
 export interface CliOptions {
   bucket?: string;
@@ -211,9 +218,115 @@ program
       }
     }
 
-    const savedJsonPath = exportJson(report, options.json);
-    if (savedJsonPath) {
-      console.log(`\nReporte guardado en: ${savedJsonPath}`);
+    const defaultEntryCandidates = [
+      "src/handler.ts",
+      "src/handler.js",
+      "src/index.ts",
+      "src/index.js",
+    ];
+
+    const entryPoints = defaultEntryCandidates
+      .map((rel) => path.join(resolvedPath, rel))
+      .filter((fullPath) => fs.existsSync(fullPath));
+
+    const optimizerMode = entryPoints.length > 0 ? "bundle" : "copy";
+    const archiveTempDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "leanpack-zip-"),
+    );
+
+    let bundlePath: string | undefined;
+
+    try {
+      const bundleResult = buildBundle(entryPoints, {
+        mode: optimizerMode,
+        workingDir: resolvedPath,
+        minify: true,
+        sourcemap: false,
+      });
+
+      if (!bundleResult.success || !bundleResult.bundlePath) {
+        throw new Error(bundleResult.message);
+      }
+
+      bundlePath = bundleResult.bundlePath;
+
+      const pruned = pruneUnwantedFiles(
+        bundleResult.files,
+        {
+          excludePatterns: [
+            ".map",
+            ".d.ts",
+            ".test.",
+            ".spec.",
+            "README.md",
+            "CHANGELOG.md",
+            "LICENSE",
+            ".git/",
+          ],
+        },
+        bundlePath,
+      );
+
+      const archive = await createArchive(pruned.keptFiles, archiveTempDir, {
+        baseDir: bundlePath,
+        fileName: `${path.basename(resolvedPath)}-bundle.zip`,
+        compressionLevel: 9,
+      });
+
+      const savedBytes = Math.max(0, report.totalBytes - archive.size);
+      const reductionPercent =
+        report.totalBytes > 0
+          ? Number(((savedBytes / report.totalBytes) * 100).toFixed(2))
+          : 0;
+
+      console.log(`\nOptimización (${optimizerMode}):`);
+      console.log(`  - Archivos podados: ${pruned.removedCount}`);
+      console.log(`  - Peso optimizado (.zip): ${formatMb(archive.size)}`);
+      console.log(
+        `  - Ahorro estimado: ${formatMb(savedBytes)} (${reductionPercent}%)`,
+      );
+
+      if (options.maxMb !== undefined) {
+        const archiveMb = archive.size / (1024 * 1024);
+        if (archiveMb > options.maxMb) {
+          throw new Error(
+            `El paquete (${archiveMb.toFixed(2)} MB) excede el límite --max-mb de ${options.maxMb} MB.`,
+          );
+        }
+      }
+
+      // Aquí irá S3Uploader cuando options.upload sea true
+      if (!options.upload) {
+        console.log("  - Subida a S3 omitida (--no-upload).");
+      }
+
+      const finalReport = {
+        timestamp: new Date().toISOString(),
+        projectPath: targetPath,
+        originalBytes: report.totalBytes,
+        optimizedBytes: archive.size,
+        savedBytes,
+        reductionPercent,
+        removedFilesCount: pruned.removedCount,
+        topDependencies: report.heavyDependencies.slice(0, 5).map((dep) => ({
+          name: dep.name,
+          bytes: dep.sizeBytes,
+        })),
+        s3: {
+          uploaded: false,
+          bucket: options.bucket ?? null,
+          key: null,
+          uri: null,
+        },
+      };
+
+      const savedJsonPath = exportJson(finalReport, options.json);
+      if (savedJsonPath) {
+        console.log(`  - Reporte JSON guardado en: ${savedJsonPath}`);
+      }
+    } finally {
+      cleanupTempDir(bundlePath);
+      cleanupTempDir(archiveTempDir);
     }
   });
 
