@@ -9,6 +9,31 @@ import type {
   UnnecessaryReason,
 } from "./types.js";
 
+import * as esbuild from "esbuild";
+import { builtinModules } from "node:module";
+
+const BUILTINS = new Set(builtinModules);
+const AWS_SDK_V3 = /^@aws-sdk\//;
+const NATIVE_PACKAGES = new Set([
+  "sharp",
+  "bcrypt",
+  "argon2",
+  "sqlite3",
+  "better-sqlite3",
+  "canvas",
+  "prisma",
+  "@prisma/client",
+  "node-sass",
+]);
+const FRONTEND_PACKAGES = [
+  "next",
+  "nuxt",
+  "react-scripts",
+  "vite",
+  "gatsby",
+  "@angular/core",
+];
+
 const IGNORED_DIRS_FOR_UNNECESSARY_SCAN = new Set(["node_modules"]);
 
 const UNNECESSARY_DIR_RULES: Record<string, UnnecessaryReason> = {
@@ -72,6 +97,13 @@ const IGNORED_SOURCE_DIRS = new Set([
   "build",
   "out",
   ".next",
+  ".serverless",
+  ".esbuild",
+  ".webpack",
+  ".aws-sam",
+  "cdk.out",
+  ".leanpack",
+  ".kiro",
 ]);
 
 const SOURCE_FILE_EXTENSIONS = new Set([
@@ -170,6 +202,8 @@ export class ProjectInspector {
     const warnings: string[] = [];
     const unnecessaryFiles: UnnecessaryItem[] = [];
     const usedPackages: PackageUsage[] = [];
+    const devOnlyImports: string[] = [];
+    const undeclaredImports: string[] = [];
     const unusedPackages: PackageUsage[] = [];
 
     const nodeModulesPath = path.join(rootPath, "node_modules");
@@ -177,81 +211,89 @@ export class ProjectInspector {
     const packageJsonPath = path.join(rootPath, "package.json");
     const hasPackageJson = await this.exists(packageJsonPath);
 
-    const sourceFiles = await this.collectSourceFiles(rootPath);
-
-    const detectedPackages = new Set<string>();
-
-    for (const filePath of sourceFiles) {
-      const content = await fs.readFile(filePath, "utf-8");
-      const specifiers = this.extractSpecifiersFromCode(content);
-
-      for (const specifier of specifiers) {
-        const pkgName = this.normalizePackageName(specifier);
-        if (pkgName) {
-          detectedPackages.add(pkgName);
-        }
-      }
-    }
+    const entryPoints = options.entryPoints ?? [];
+    const sourceFiles = await this.collectSourceFiles(rootPath); // solo respaldo
+    let detected = new Set<string>();
+    let prodNames: string[] = [];
 
     if (!hasPackageJson) {
       warnings.push("No se encontró package.json en la raíz del proyecto.");
     } else {
       try {
-        const rawContent = await fs.readFile(packageJsonPath, "utf-8");
-        const packageJson = JSON.parse(rawContent) as {
+        const pkg = JSON.parse(await fs.readFile(packageJsonPath, "utf-8")) as {
           dependencies?: Record<string, string>;
           devDependencies?: Record<string, string>;
-          scripts?: Record<string, string>;
         };
+        prodNames = Object.keys(pkg.dependencies ?? {});
+        const prod = new Set(prodNames);
+        const dev = new Set(Object.keys(pkg.devDependencies ?? {}));
 
-        const declaredEntries: PackageUsage[] = [
-          ...Object.keys(packageJson.dependencies ?? {}).map((name) => ({
+        if (entryPoints.length > 0) {
+          detected = await this.collectRuntimePackages(
+            entryPoints,
+            rootPath,
+            warnings,
+          );
+        }
+        if (detected.size === 0) {
+          // Respaldo: regex sobre todo el código (menos fiable)
+          for (const file of sourceFiles) {
+            const content = await fs.readFile(file, "utf-8");
+            for (const spec of this.extractSpecifiersFromCode(content)) {
+              const name = this.normalizePackageName(spec);
+              if (name && !BUILTINS.has(name)) detected.add(name);
+            }
+          }
+          warnings.push(
+            "Sin entry points: el análisis de dependencias es aproximado.",
+          );
+        }
+
+        const used = new Set(detected);
+        for (const name of detected) {
+          if (!prod.has(name)) continue;
+          for (const peer of await this.readPeerDependencies(
+            nodeModulesPath,
             name,
-            section: "dependencies" as const,
-          })),
-          ...Object.keys(packageJson.devDependencies ?? {}).map((name) => ({
-            name,
-            section: "devDependencies" as const,
-          })),
-        ];
-
-        const scriptsText = JSON.stringify(packageJson.scripts ?? {});
-        const hasTsConfig = await this.exists(
-          path.join(rootPath, "tsconfig.json"),
-        );
-        const hasTsSourceFiles = sourceFiles.some((filePath) =>
-          /\.(ts|tsx|mts|cts)$/i.test(filePath),
-        );
-        const ignoredAsTooling = new Set<string>();
-
-        for (const pkg of declaredEntries) {
-          const isTypesPackage = pkg.name.startsWith("@types/");
-          const isImplicitTypescript =
-            pkg.name === "typescript" && (hasTsConfig || hasTsSourceFiles);
-          const mentionedInScripts =
-            scriptsText.includes(pkg.name) ||
-            (!pkg.name.startsWith("@") &&
-              new RegExp(`\\b${this.escapeRegExp(pkg.name)}\\b`).test(
-                scriptsText,
-              ));
-
-          if (isTypesPackage || isImplicitTypescript || mentionedInScripts) {
-            ignoredAsTooling.add(pkg.name);
+          )) {
+            if (prod.has(peer)) used.add(peer);
           }
         }
 
-        for (const pkg of declaredEntries) {
-          if (
-            detectedPackages.has(pkg.name) ||
-            ignoredAsTooling.has(pkg.name)
-          ) {
-            usedPackages.push(pkg);
-          } else {
-            unusedPackages.push(pkg);
-          }
+        for (const name of prodNames) {
+          (used.has(name) ? usedPackages : unusedPackages).push({
+            name,
+            section: "dependencies",
+          });
         }
-      } catch {
-        warnings.push("No se pudo leer o parsear package.json.");
+
+        const notInProd = [...detected].filter((n) => !prod.has(n));
+        devOnlyImports.push(...notInProd.filter((n) => dev.has(n)));
+        undeclaredImports.push(...notInProd.filter((n) => !dev.has(n)));
+
+        if (prodNames.some((n) => AWS_SDK_V3.test(n))) {
+          warnings.push(
+            "Usas @aws-sdk/*: el runtime Node 18+ de Lambda ya lo incluye; márcalo como external para ahorrar peso.",
+          );
+        }
+        const natives = prodNames.filter((n) => NATIVE_PACKAGES.has(n));
+        if (natives.length > 0) {
+          warnings.push(
+            `Binarios nativos (${natives.join(", ")}): deben compilarse para Linux/arquitectura de Lambda.`,
+          );
+        }
+        const front = [...prod, ...dev].filter((n) =>
+          FRONTEND_PACKAGES.includes(n),
+        );
+        if (front.length > 0) {
+          warnings.push(
+            `Proyecto frontend detectado (${front.join(", ")}); esta herramienta está pensada para serverless y el análisis puede no ser fiable.`,
+          );
+        }
+      } catch (error) {
+        warnings.push(
+          `No se pudo analizar package.json: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     }
 
@@ -270,8 +312,9 @@ export class ProjectInspector {
     );
 
     const heavyDependencies = hasNodeModules
-      ? await this.measureNodeModules(
+      ? await this.measureProdDependencies(
           nodeModulesPath,
+          prodNames,
           summary.fileCount,
           summary.directoryCount,
           options.onProgress,
@@ -297,6 +340,8 @@ export class ProjectInspector {
       heavyDependencies,
       usedPackages,
       unusedPackages,
+      devOnlyImports,
+      undeclaredImports,
       warnings,
     };
   }
@@ -403,68 +448,6 @@ export class ProjectInspector {
     return undefined;
   }
 
-  private async measureNodeModules(
-    nodeModulesPath: string,
-    fileCount: number,
-    directoryCount: number,
-    onProgress?: InspectOptions["onProgress"],
-  ): Promise<DependencyWeight[]> {
-    const entries = await fs.readdir(nodeModulesPath, { withFileTypes: true });
-    const weights: DependencyWeight[] = [];
-    let dependenciesMeasured = 0;
-
-    for (const entry of entries) {
-      if (
-        entry.isSymbolicLink() ||
-        !entry.isDirectory() ||
-        entry.name.startsWith(".")
-      ) {
-        continue;
-      }
-
-      const entryPath = path.join(nodeModulesPath, entry.name);
-
-      if (entry.name.startsWith("@")) {
-        const scopedEntries = await fs.readdir(entryPath, {
-          withFileTypes: true,
-        });
-        for (const scoped of scopedEntries) {
-          if (scoped.isSymbolicLink() || !scoped.isDirectory()) {
-            continue;
-          }
-          const depName = `${entry.name}/${scoped.name}`;
-          const scopedPath = path.join(entryPath, scoped.name);
-          const sizeBytes = await this.measureDirectorySize(scopedPath);
-          weights.push({ name: depName, sizeBytes });
-          dependenciesMeasured += 1;
-
-          onProgress?.({
-            phase: "dependencies",
-            currentLabel: depName,
-            fileCount,
-            directoryCount,
-            dependenciesMeasured,
-          });
-        }
-      } else {
-        const sizeBytes = await this.measureDirectorySize(entryPath);
-        weights.push({ name: entry.name, sizeBytes });
-        dependenciesMeasured += 1;
-
-        onProgress?.({
-          phase: "dependencies",
-          currentLabel: entry.name,
-          fileCount,
-          directoryCount,
-          dependenciesMeasured,
-        });
-      }
-    }
-
-    weights.sort((a, b) => b.sizeBytes - a.sizeBytes);
-    return weights.slice(0, this.topDependenciesLimit);
-  }
-
   private async measureDirectorySize(dirPath: string): Promise<number> {
     const entries = await fs.readdir(dirPath, { withFileTypes: true });
     let size = 0;
@@ -492,5 +475,97 @@ export class ProjectInspector {
     } catch {
       return false;
     }
+  }
+
+  private async collectRuntimePackages(
+    entries: string[],
+    rootPath: string,
+    warnings: string[],
+  ): Promise<Set<string>> {
+    const pkgs = new Set<string>();
+    try {
+      const result = await esbuild.build({
+        entryPoints: entries,
+        bundle: true,
+        packages: "external",
+        platform: "node",
+        write: false,
+        outdir: "out", // requerido con varios entry points; con write:false no se escribe nada
+        metafile: true,
+        logLevel: "silent",
+        absWorkingDir: rootPath,
+      });
+      for (const input of Object.values(result.metafile.inputs)) {
+        for (const imp of input.imports) {
+          if (!imp.external) continue;
+          const name = this.normalizePackageName(imp.path);
+          if (name && !BUILTINS.has(name)) pkgs.add(name);
+        }
+      }
+      for (const w of result.warnings) warnings.push(`esbuild: ${w.text}`);
+    } catch (error) {
+      warnings.push(
+        `No se pudo analizar los imports con esbuild (${error instanceof Error ? error.message : String(error)}); se usó el análisis aproximado.`,
+      );
+      return new Set(); // el llamador usa el respaldo con regex
+    }
+    return pkgs;
+  }
+
+  private async resolveDir(p: string): Promise<string | undefined> {
+    try {
+      const real = await fs.realpath(p);
+      return (await fs.stat(real)).isDirectory() ? real : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async readPeerDependencies(
+    nodeModulesPath: string,
+    name: string,
+  ): Promise<string[]> {
+    try {
+      const raw = await fs.readFile(
+        path.join(nodeModulesPath, name, "package.json"),
+        "utf-8",
+      );
+      return Object.keys(
+        (JSON.parse(raw) as { peerDependencies?: Record<string, string> })
+          .peerDependencies ?? {},
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private async measureProdDependencies(
+    nodeModulesPath: string,
+    names: string[],
+    fileCount: number,
+    directoryCount: number,
+    onProgress?: InspectOptions["onProgress"],
+  ): Promise<DependencyWeight[]> {
+    const weights: DependencyWeight[] = [];
+    const seen = new Set<string>();
+    let dependenciesMeasured = 0;
+
+    for (const name of names) {
+      const real = await this.resolveDir(path.join(nodeModulesPath, name));
+      if (!real || seen.has(real)) continue;
+      seen.add(real);
+      weights.push({ name, sizeBytes: await this.measureDirectorySize(real) });
+      dependenciesMeasured += 1;
+      onProgress?.({
+        phase: "dependencies",
+        currentLabel: name,
+        fileCount,
+        directoryCount,
+        dependenciesMeasured,
+      });
+    }
+
+    weights.sort((a, b) => b.sizeBytes - a.sizeBytes);
+    return weights.slice(0, this.topDependenciesLimit);
   }
 }

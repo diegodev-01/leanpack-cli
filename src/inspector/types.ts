@@ -33,6 +33,7 @@ export interface InspectionProgress {
 
 export interface InspectOptions {
   onProgress?: (progress: InspectionProgress) => void;
+  entryPoints?: string[];
 }
 
 export interface InspectionReport {
@@ -42,6 +43,8 @@ export interface InspectionReport {
   directoryCount: number;
   hasPackageJson: boolean;
   hasNodeModules: boolean;
+  devOnlyImports: string[];
+  undeclaredImports: string[];
   unnecessaryFiles: UnnecessaryItem[];
   unnecessaryBytes: number;
   heavyDependencies: DependencyWeight[];
