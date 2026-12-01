@@ -2,14 +2,17 @@ import * as esbuild from "esbuild";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { ZipArchive } from "archiver";
 import type {
   ArchiveInfo,
   BundleConfig,
   BundleResult,
   FileInfo,
+  PruneResult,
   PruneRules,
 } from "./bundle-optimizer.types.js";
 import { collectFiles, copyProjectFiles } from "./helpers/files-collecter.js";
+import { matchesPattern, normalizeRelPath } from "./helpers/optimizer-utils.js";
 
 export class BundleOptimizer {
   buildBundle(entryPoints: string[], config: BundleConfig): BundleResult {
@@ -25,7 +28,7 @@ export class BundleOptimizer {
 
         return {
           success: true,
-          message: `Project files copied successfully. \nTotal size: ${totalBytes} bytes. \nTotal files: ${files.length}.`,
+          message: `Project files copied successfully.\n Total size: ${totalBytes} bytes.\n Total files: ${files.length}.`,
           bundlePath: tempDir,
           files,
           warnings: [],
@@ -33,6 +36,7 @@ export class BundleOptimizer {
       }
 
       if (!entryPoints || entryPoints.length === 0) {
+        this.cleanupTempDir(tempDir);
         return {
           success: false,
           message: "Do not provide any entry points to build the bundle.",
@@ -79,25 +83,103 @@ export class BundleOptimizer {
     }
   }
 
-  pruneUnwantedFiles(files: FileInfo[], rules: PruneRules): FileInfo[] {
-    // TODO: Implement bundle building logic
-    return files.filter((file) => {
-      if (rules.excludePatterns) {
-        return !rules.excludePatterns.some((pattern) =>
-          file.path.includes(pattern),
-        );
+  pruneUnwantedFiles(
+    files: FileInfo[],
+    rules: PruneRules,
+    baseDir?: string,
+  ): PruneResult {
+    const patterns = rules.excludePatterns ?? [];
+    const keptFiles: FileInfo[] = [];
+    const removedFiles: FileInfo[] = [];
+
+    for (const file of files) {
+      const relPath = normalizeRelPath(file.path, baseDir);
+      const shouldRemove = patterns.some((pattern) =>
+        matchesPattern(relPath, pattern),
+      );
+
+      if (shouldRemove) {
+        removedFiles.push(file);
+      } else {
+        keptFiles.push(file);
       }
-      return true;
-    });
+    }
+
+    return {
+      success: true,
+      message: `Files pruned successfully. \nRemoved: ${removedFiles.length}. \nKept: ${keptFiles.length}.`,
+      keptFiles,
+      removedFiles,
+      removedCount: removedFiles.length,
+    };
   }
 
-  createArchive(files: FileInfo[], outputDir: string): ArchiveInfo {
-    // TODO: Implement logic to create an archive of the bundle
-    return {
-      archivePath: `${outputDir}/bundle.zip`,
-      size: files.reduce((total, file) => total + file.size, 0),
-      created: new Date(),
-    };
+  async createArchive(
+    files: FileInfo[],
+    outputDir: string,
+    options?: {
+      baseDir?: string;
+      fileName?: string;
+      compressionLevel?: number;
+    },
+  ): Promise<ArchiveInfo> {
+    fs.mkdirSync(outputDir, { recursive: true });
+
+    const fileName = options?.fileName || "bundle.zip";
+    const archivePath = path.join(outputDir, fileName);
+    const baseDir = options?.baseDir || undefined;
+    const level = options?.compressionLevel ?? 9;
+
+    try {
+      const size = await new Promise<number>((resolve, reject) => {
+        const output = fs.createWriteStream(archivePath);
+        const archive = new ZipArchive({
+          zlib: { level },
+        });
+
+        output.on("close", () => {
+          resolve(archive.pointer());
+        });
+
+        output.on("error", (err) => {
+          reject(err);
+        });
+
+        archive.on("warning", (err) => {
+          if (err.code !== "ENOENT") {
+            reject(err);
+          }
+        });
+
+        archive.on("error", (err) => {
+          reject(err);
+        });
+
+        archive.pipe(output);
+
+        for (const file of files) {
+          const relativeName = baseDir
+            ? path.relative(baseDir, file.path)
+            : path.basename(file.path);
+
+          const normalizedEntryName = relativeName.split(path.sep).join("/");
+          archive.file(file.path, { name: normalizedEntryName });
+        }
+
+        void archive.finalize();
+      });
+
+      return {
+        archivePath,
+        size,
+        created: new Date(),
+      };
+    } catch (error) {
+      fs.rmSync(archivePath, { force: true });
+      throw error instanceof Error
+        ? error
+        : new Error("Unknown error occurred during archive creation.");
+    }
   }
 
   cleanupTempDir(tempDir?: string): void {

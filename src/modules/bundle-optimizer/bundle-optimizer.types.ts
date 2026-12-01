@@ -19,6 +19,14 @@ export type BundleResult = {
   warnings?: string[];
 };
 
+export type PruneResult = {
+  success: boolean;
+  message: string;
+  keptFiles?: FileInfo[];
+  removedFiles?: FileInfo[];
+  removedCount?: number;
+};
+
 export type PruneRules = {
   excludePatterns?: string[];
 };
