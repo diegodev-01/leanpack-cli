@@ -281,6 +281,14 @@ program
           ? Number(((savedBytes / report.totalBytes) * 100).toFixed(2))
           : 0;
 
+      const baselineComparable =
+        optimizerMode === "bundle" || options.installProd;
+      const savedVsBaseline = Math.max(0, report.baselineBytes - unzippedBytes);
+      const reductionVsBaselinePercent =
+        baselineComparable && report.baselineBytes > 0
+          ? Number(((savedVsBaseline / report.baselineBytes) * 100).toFixed(2))
+          : null;
+
       // Conservar el zip antes de que el finally borre el directorio temporal
       const outDir = path.resolve(
         process.cwd(),
@@ -294,6 +302,18 @@ program
       out(`  - Archivos podados: ${pruned.removedCount}`);
       out(`  - Peso optimizado (.zip): ${formatMb(archive.size)}`);
       out(`  - Tamaño descomprimido: ${formatMb(unzippedBytes)}`);
+      out(
+        `  - Base de comparación: ${formatMb(report.baselineBytes)} (código + ${report.productionPackagesCount} paquetes de producción)`,
+      );
+      if (reductionVsBaselinePercent !== null) {
+        out(
+          `  - Ahorro vs base: ${formatMb(savedVsBaseline)} (${reductionVsBaselinePercent}%)`,
+        );
+      } else {
+        out(
+          "  ! Modo copy sin --install-prod: el paquete no incluye dependencias, no se compara con la base.",
+        );
+      }
       out(
         `  - Ahorro vs carpeta completa: ${formatMb(savedBytes)} (${reductionPercent}%)`,
       );
@@ -327,7 +347,12 @@ program
         originalBytes: report.totalBytes,
         optimizedBytes: archive.size,
         unzippedBytes,
+        baselineBytes: report.baselineBytes,
+        productionPackagesCount: report.productionPackagesCount,
         savedBytes,
+        savedVsBaselineBytes:
+          reductionVsBaselinePercent === null ? null : savedVsBaseline,
+        reductionVsBaselinePercent,
         reductionVsFolderPercent: reductionPercent,
         candidatesCount: report.unnecessaryFiles.length,
         candidatesBytes: report.unnecessaryBytes,

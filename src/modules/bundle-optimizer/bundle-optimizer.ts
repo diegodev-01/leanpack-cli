@@ -54,6 +54,7 @@ export async function buildBundle(
       target: config.target || "node18",
       format: config.format || "cjs",
       outdir: tempDir,
+      outbase: workingDir,
       minify: config.minify ?? true,
       sourcemap: config.sourcemap ?? false,
       external: config.external ?? [],

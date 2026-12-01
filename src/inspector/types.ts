@@ -51,4 +51,6 @@ export interface InspectionReport {
   usedPackages: PackageUsage[];
   unusedPackages: PackageUsage[];
   warnings: string[];
+  baselineBytes: number;
+  productionPackagesCount: number;
 }

@@ -1,0 +1,62 @@
+{
+  "timestamp": "2026-12-01T23:39:39.702Z",
+  "projectPath": "/home/diego/Documents/projects/personal/aws/leanpack-cli",
+  "mode": "copy",
+  "entryPoints": [],
+  "originalBytes": 73115690,
+  "optimizedBytes": 37065,
+  "unzippedBytes": 116626,
+  "baselineBytes": 13215932,
+  "productionPackagesCount": 51,
+  "savedBytes": 73078625,
+  "savedVsBaselineBytes": null,
+  "reductionVsBaselinePercent": null,
+  "reductionVsFolderPercent": 99.95,
+  "candidatesCount": 25,
+  "candidatesBytes": 17518763,
+  "prunedFilesCount": 1,
+  "usedDependencies": [
+    "archiver",
+    "commander",
+    "yaml"
+  ],
+  "unusedDependencies": [
+    {
+      "name": "@types/archiver",
+      "status": "review"
+    }
+  ],
+  "undeclaredImports": [
+    "esbuild"
+  ],
+  "devOnlyImports": [],
+  "topDependencies": [
+    {
+      "name": "yaml",
+      "bytes": 686297
+    },
+    {
+      "name": "commander",
+      "bytes": 207052
+    },
+    {
+      "name": "archiver",
+      "bytes": 39604
+    },
+    {
+      "name": "@types/archiver",
+      "bytes": 6445
+    }
+  ],
+  "warnings": [
+    "Sin entry points: el análisis de dependencias es aproximado.",
+    "No se encontraron entry points; se usará modo copy."
+  ],
+  "artifactPath": "/home/diego/Documents/projects/personal/aws/leanpack-cli/.leanpack/leanpack-cli-bundle.zip",
+  "s3": {
+    "uploaded": false,
+    "bucket": null,
+    "key": null,
+    "uri": null
+  }
+}

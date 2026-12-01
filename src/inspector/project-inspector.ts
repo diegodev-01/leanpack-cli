@@ -80,6 +80,7 @@ const UNNECESSARY_FILE_RULES: Array<{
 
 interface WalkSummary {
   totalBytes: number;
+  sourceBytes: number;
   fileCount: number;
   directoryCount: number;
 }
@@ -215,6 +216,8 @@ export class ProjectInspector {
     const sourceFiles = await this.collectSourceFiles(rootPath); // solo respaldo
     let detected = new Set<string>();
     let prodNames: string[] = [];
+    let closureBytes = 0;
+    let closureCount = 0;
 
     if (!hasPackageJson) {
       warnings.push("No se encontró package.json en la raíz del proyecto.");
@@ -225,6 +228,14 @@ export class ProjectInspector {
           devDependencies?: Record<string, string>;
         };
         prodNames = Object.keys(pkg.dependencies ?? {});
+        if (hasNodeModules) {
+          const closure = await this.measureProductionClosure(
+            rootPath,
+            prodNames,
+          );
+          closureBytes = closure.bytes;
+          closureCount = closure.packages;
+        }
         const prod = new Set(prodNames);
         const dev = new Set(Object.keys(pkg.devDependencies ?? {}));
 
@@ -266,8 +277,16 @@ export class ProjectInspector {
             section: "dependencies",
           });
         }
+        const typesOnly = (n: string) => {
+          const typesName = n.startsWith("@")
+            ? `@types/${n.slice(1).replace("/", "__")}`
+            : `@types/${n}`;
+          return dev.has(typesName) || prod.has(typesName);
+        };
 
-        const notInProd = [...detected].filter((n) => !prod.has(n));
+        const notInProd = [...detected].filter(
+          (n) => !prod.has(n) && !typesOnly(n),
+        );
         devOnlyImports.push(...notInProd.filter((n) => dev.has(n)));
         undeclaredImports.push(...notInProd.filter((n) => !dev.has(n)));
 
@@ -343,6 +362,8 @@ export class ProjectInspector {
       devOnlyImports,
       undeclaredImports,
       warnings,
+      baselineBytes: summary.sourceBytes + closureBytes,
+      productionPackagesCount: closureCount,
     };
   }
 
@@ -357,6 +378,7 @@ export class ProjectInspector {
     let totalBytes = 0;
     let fileCount = 0;
     let directoryCount = 0;
+    let sourceBytes = 0;
 
     const currentRel = path.relative(rootPath, currentPath) || ".";
     onProgress?.({
@@ -368,6 +390,12 @@ export class ProjectInspector {
 
     for (const entry of entries) {
       if (entry.isSymbolicLink()) {
+        continue;
+      }
+      if (
+        currentPath === rootPath &&
+        (entry.name === ".leanpack" || entry.name === "leanpack-report.json")
+      ) {
         continue;
       }
 
@@ -395,6 +423,7 @@ export class ProjectInspector {
         );
 
         totalBytes += childSummary.totalBytes;
+        sourceBytes += childSummary.sourceBytes;
         fileCount += childSummary.fileCount;
         directoryCount += childSummary.directoryCount;
 
@@ -421,6 +450,7 @@ export class ProjectInspector {
         }
 
         if (!insideIgnoredTree) {
+          sourceBytes += stat.size;
           const fileReason = this.matchUnnecessaryFile(entry.name);
           if (fileReason) {
             unnecessaryFiles.push({
@@ -434,7 +464,7 @@ export class ProjectInspector {
       }
     }
 
-    return { totalBytes, fileCount, directoryCount };
+    return { totalBytes, sourceBytes, fileCount, directoryCount };
   }
 
   private matchUnnecessaryFile(
@@ -458,6 +488,7 @@ export class ProjectInspector {
       }
       const fullPath = path.join(dirPath, entry.name);
       if (entry.isDirectory()) {
+        if (entry.name === "node_modules") continue;
         size += await this.measureDirectorySize(fullPath);
       } else if (entry.isFile()) {
         const stat = await fs.stat(fullPath);
@@ -567,5 +598,63 @@ export class ProjectInspector {
 
     weights.sort((a, b) => b.sizeBytes - a.sizeBytes);
     return weights.slice(0, this.topDependenciesLimit);
+  }
+
+  private async resolvePackageDir(
+    fromDir: string,
+    name: string,
+  ): Promise<string | undefined> {
+    let dir = fromDir;
+    while (true) {
+      const candidate =
+        path.basename(dir) === "node_modules"
+          ? path.join(dir, name)
+          : path.join(dir, "node_modules", name);
+      const real = await this.resolveDir(candidate);
+      if (real) return real;
+      const parent = path.dirname(dir);
+      if (parent === dir) return undefined;
+      dir = parent;
+    }
+  }
+
+  private async readManifest(dir: string): Promise<{
+    dependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+  }> {
+    try {
+      return JSON.parse(
+        await fs.readFile(path.join(dir, "package.json"), "utf-8"),
+      );
+    } catch {
+      return {};
+    }
+  }
+
+  private async measureProductionClosure(
+    rootPath: string,
+    names: string[],
+  ): Promise<{ bytes: number; packages: number }> {
+    const seen = new Set<string>();
+    const queue = names.map((name) => ({ name, from: rootPath }));
+    let bytes = 0;
+
+    while (queue.length > 0) {
+      const { name, from } = queue.pop()!;
+      const dir = await this.resolvePackageDir(from, name);
+      if (!dir || seen.has(dir)) continue;
+      seen.add(dir);
+
+      bytes += await this.measureDirectorySize(dir);
+
+      const manifest = await this.readManifest(dir);
+      const deps = {
+        ...manifest.dependencies,
+        ...manifest.optionalDependencies,
+      };
+      for (const dep of Object.keys(deps)) queue.push({ name: dep, from: dir });
+    }
+
+    return { bytes, packages: seen.size };
   }
 }
