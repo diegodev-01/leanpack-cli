@@ -3,7 +3,7 @@ import { Command, InvalidArgumentError } from "commander";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ProjectInspector } from "./inspector/ProjectInspector.js";
+import { ProjectInspector } from "./inspector/project-inspector.js";
 import { createProgressBar } from "./lib/utils/progress-bar.js";
 import {
   buildBundle,
