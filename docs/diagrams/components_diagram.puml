@@ -3,7 +3,7 @@ skinparam shadowing false
 left to right direction
 
 node "Entorno Local / Runner CI/CD" {
-  component [CLI (sls-analyze)] as CLI
+  component [CLI (leanpack)] as CLI
   folder "Proyecto Serverless\n(src, package.json, node_modules)" as ProjectDir
   artifact "Paquete Optimizado\n(bundle.zip)" as ZipArtifact
   file "Reporte\n(consola / report.json)" as ReportOut

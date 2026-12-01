@@ -2,7 +2,7 @@
 
 ## 1. Visión y Objetivo
 
-Construir una herramienta **CLI** (`sls-analyze`) que inspeccione una carpeta de proyecto Serverless antes del empaquetado, detecte librerías pesadas y archivos innecesarios, genere un paquete optimizado (`.zip`), lo suba a **Amazon S3** y emita un reporte detallado de reducción de peso.
+Construir una herramienta **CLI** (`leanpack`) que inspeccione una carpeta de proyecto Serverless antes del empaquetado, detecte librerías pesadas y archivos innecesarios, genere un paquete optimizado (`.zip`), lo suba a **Amazon S3** y emita un reporte detallado de reducción de peso.
 
 **Valor técnico:**
 
@@ -36,7 +36,7 @@ Construir una herramienta **CLI** (`sls-analyze`) que inspeccione una carpeta de
 ### Comando y Banderas
 
 ```bash
-sls-analyze [ruta] [opciones]
+leanpack [ruta] [opciones]
 ```
 
 | Opción | Descripción | Valor por defecto |
@@ -191,7 +191,7 @@ skinparam shadowing false
 left to right direction
 
 node "Entorno Local / Runner CI/CD" {
-  component [CLI (sls-analyze)] as CLI
+  component [CLI (leanpack)] as CLI
   folder "Proyecto Serverless\n(src, package.json, node_modules)" as ProjectDir
   artifact "Paquete Optimizado\n(bundle.zip)" as ZipArtifact
   file "Reporte\n(consola / report.json)" as ReportOut

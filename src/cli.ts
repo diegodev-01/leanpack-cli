@@ -5,6 +5,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { ProjectInspector } from "./inspector/ProjectInspector.js";
 import { createProgressBar } from "./lib/utils/progress-bar.js";
+import { exportJson } from "./lib/utils/json-export.js";
 
 export interface CliOptions {
   bucket?: string;
@@ -208,6 +209,11 @@ program
       for (const warning of report.warnings) {
         console.log(`  ! ${warning}`);
       }
+    }
+
+    const savedJsonPath = exportJson(report, options.json);
+    if (savedJsonPath) {
+      console.log(`\nReporte guardado en: ${savedJsonPath}`);
     }
   });
 
