@@ -1,3 +1,5 @@
+import { type Metafile } from "esbuild";
+
 export type BundleConfig = {
   mode: "bundle" | "copy";
   target?: string;
@@ -15,6 +17,7 @@ export type BundleResult = {
   bundlePath?: string;
   files?: FileInfo[];
   warnings?: string[];
+  metafile?: Metafile;
 };
 
 export type PruneResult = {

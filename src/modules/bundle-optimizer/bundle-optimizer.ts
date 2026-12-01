@@ -1,8 +1,9 @@
+import { ZipArchive } from "archiver";
 import * as esbuild from "esbuild";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ZipArchive } from "archiver";
 import type {
   ArchiveInfo,
   BundleConfig,
@@ -14,10 +15,10 @@ import type {
 import { collectFiles, copyProjectFiles } from "./helpers/files-collecter.js";
 import { matchesPattern, normalizeRelPath } from "./helpers/optimizer-utils.js";
 
-export function buildBundle(
+export async function buildBundle(
   entryPoints: string[],
   config: BundleConfig,
-): BundleResult {
+): Promise<BundleResult> {
   const mode = config.mode ?? "bundle";
   const workingDir = config.workingDir || process.cwd();
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "leanpack-bundle-"));
@@ -46,7 +47,7 @@ export function buildBundle(
       };
     }
 
-    const result = esbuild.buildSync({
+    const result = await esbuild.build({
       entryPoints,
       bundle: true,
       platform: "node",
@@ -58,8 +59,8 @@ export function buildBundle(
       external: config.external ?? [],
       metafile: true,
       absWorkingDir: workingDir,
+      logLevel: "silent",
     });
-
     const files = collectFiles(tempDir);
     const totalBytes = files.reduce((total, file) => total + file.size, 0);
 
@@ -69,6 +70,7 @@ export function buildBundle(
       bundlePath: tempDir,
       files,
       warnings: result.warnings.map((warning) => warning.text),
+      metafile: result.metafile,
     };
   } catch (error) {
     cleanupTempDir(tempDir);
@@ -201,4 +203,14 @@ export async function createArchive(
       ? error
       : new Error("Unknown error occurred during archive creation.");
   }
+}
+
+export function installProductionDeps(dir: string): void {
+  if (!fs.existsSync(path.join(dir, "package.json"))) return;
+  const hasLock = fs.existsSync(path.join(dir, "package-lock.json"));
+  execFileSync(
+    "npm",
+    [hasLock ? "ci" : "install", "--omit=dev", "--no-audit", "--no-fund"],
+    { cwd: dir, stdio: "ignore" },
+  );
 }
