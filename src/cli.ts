@@ -3,8 +3,8 @@ import { Command, InvalidArgumentError } from "commander";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveEntryPoints } from "./inspector/entry-points.js";
-import { ProjectInspector } from "./inspector/project-inspector.js";
+import { resolveEntryPoints } from "./modules/inspector/entry-points.js";
+import { ProjectInspector } from "./modules/inspector/project-inspector.js";
 import { createProgressBar } from "./lib/utils/progress-bar.js";
 import {
   buildBundle,
@@ -14,6 +14,7 @@ import {
   pruneUnwantedFiles,
 } from "./modules/bundle-optimizer/bundle-optimizer.js";
 import { collectFiles } from "./modules/bundle-optimizer/helpers/files-collecter.js";
+import { uploadToS3 } from "./modules/s3-uploader/s3-uploader.js";
 
 export interface CliOptions {
   bucket?: string;
@@ -23,6 +24,7 @@ export interface CliOptions {
   maxMb?: number;
   verbose: boolean;
   out?: string;
+  help: boolean;
   externalSdk: boolean;
   installProd: boolean;
 }
@@ -97,8 +99,13 @@ program
     "Mostrar información detallada durante la ejecución",
     false,
   )
+  .option("--help", "Mostrar ayuda y ejemplos de uso", false)
   .action(async (targetPath: string, options: CliOptions) => {
     const resolvedPath = path.resolve(process.cwd(), targetPath);
+    if (options.help) {
+      program.outputHelp();
+      process.exit(0);
+    }
 
     if (
       !fs.existsSync(resolvedPath) ||
@@ -111,6 +118,17 @@ program
       program.error(
         "El bucket de S3 es requerido, debes indicar --bucket <bucket> o usar --no-upload.",
       );
+    } else if (!options.upload && options.bucket) {
+      console.warn(
+        "Advertencia: se indicó un bucket de S3 pero también --no-upload, el paquete no se subirá.",
+      );
+    }
+
+    if (options.bucket) {
+      const bucketName = options.bucket.trim();
+      if (!bucketName) {
+        program.error("El nombre del bucket de S3 no puede estar vacío.");
+      }
     }
 
     // --- Salida -----------------------------------------------------------
@@ -332,7 +350,39 @@ program
       }
 
       // Aquí irá S3Uploader cuando options.upload sea true
-      if (!options.upload) {
+      let s3Result: {
+        uploaded: boolean;
+        bucket: string | null;
+        key: string | null;
+        uri: string | null;
+      } = {
+        uploaded: false,
+        bucket: options.bucket ?? null,
+        key: null,
+        uri: null,
+      };
+
+      if (options.upload && options.bucket) {
+        const bucket = options.bucket.trim();
+        const cleanPrefix = (options.prefix ?? "").replace(/^\/+|\/+$/g, "");
+        const zipName = path.basename(finalZip);
+        const key = cleanPrefix ? `${cleanPrefix}/${zipName}` : zipName;
+
+        out(`\nSubiendo paquete a s3://${bucket}/${key}...`);
+        await uploadToS3({
+          filePath: finalZip,
+          bucket,
+          key,
+        });
+
+        s3Result = {
+          uploaded: true,
+          bucket,
+          key,
+          uri: `s3://${bucket}/${key}`,
+        };
+        out(`  - Subido correctamente a: ${s3Result.uri}`);
+      } else if (!options.upload) {
         out("  - Subida a S3 omitida (--no-upload).");
       }
 
@@ -370,12 +420,7 @@ program
         })),
         warnings: report.warnings,
         artifactPath: finalZip,
-        s3: {
-          uploaded: false,
-          bucket: options.bucket ?? null,
-          key: null,
-          uri: null,
-        },
+        s3: s3Result,
       };
 
       if (options.json !== undefined) {
