@@ -15,6 +15,12 @@ import {
 } from "./modules/bundle-optimizer/bundle-optimizer.js";
 import { collectFiles } from "./modules/bundle-optimizer/helpers/files-collecter.js";
 import { uploadToS3 } from "./modules/s3-uploader/s3-uploader.js";
+import { decideUpload } from "./modules/s3-uploader/upload-plan.js";
+import {
+  assertWithinMaxMb,
+  MaxSizeExceededError,
+  MB,
+} from "./modules/validation/size-limit.js";
 
 export interface CliOptions {
   bucket?: string;
@@ -29,7 +35,6 @@ export interface CliOptions {
   installProd: boolean;
 }
 
-const MB = 1024 * 1024;
 const LAMBDA_ZIP_LIMIT = 50 * MB;
 const LAMBDA_UNZIPPED_LIMIT = 250 * MB;
 
@@ -349,7 +354,16 @@ program
         out("  ! Descomprimido supera 250 MB: excede el límite de Lambda.");
       }
 
-      // Aquí irá S3Uploader cuando options.upload sea true
+      // El umbral --max-mb se evalúa antes de cualquier trabajo con S3.
+      // El error se lanza al final para que el reporte exista aunque falle.
+      let limitError: MaxSizeExceededError | undefined;
+      try {
+        assertWithinMaxMb(archive.size, options.maxMb);
+      } catch (error) {
+        if (!(error instanceof MaxSizeExceededError)) throw error;
+        limitError = error;
+      }
+
       let s3Result: {
         uploaded: boolean;
         bucket: string | null;
@@ -362,7 +376,13 @@ program
         uri: null,
       };
 
-      if (options.upload && options.bucket) {
+      const uploadDecision = decideUpload({
+        upload: options.upload,
+        bucket: options.bucket,
+        limitExceeded: limitError !== undefined,
+      });
+
+      if (uploadDecision === "upload" && options.bucket) {
         const bucket = options.bucket.trim();
         const cleanPrefix = (options.prefix ?? "").replace(/^\/+|\/+$/g, "");
         const zipName = path.basename(finalZip);
@@ -373,6 +393,8 @@ program
           filePath: finalZip,
           bucket,
           key,
+          maxBytes:
+            options.maxMb !== undefined ? options.maxMb * MB : undefined,
         });
 
         s3Result = {
@@ -382,7 +404,9 @@ program
           uri: `s3://${bucket}/${key}`,
         };
         out(`  - Subido correctamente a: ${s3Result.uri}`);
-      } else if (!options.upload) {
+      } else if (uploadDecision === "skip-limit-exceeded") {
+        out("  ! Subida a S3 omitida: el paquete excede --max-mb.");
+      } else if (uploadDecision === "skip-no-upload") {
         out("  - Subida a S3 omitida (--no-upload).");
       }
 
@@ -441,13 +465,7 @@ program
         }
       }
 
-      // El umbral se valida al final para que el reporte exista aunque falle
-      const archiveMb = archive.size / MB;
-      if (options.maxMb !== undefined && archiveMb > options.maxMb) {
-        throw new Error(
-          `El paquete (${archiveMb.toFixed(2)} MB) excede el límite --max-mb de ${options.maxMb} MB.`,
-        );
-      }
+      if (limitError) throw limitError;
     } finally {
       cleanupTempDir(bundlePath);
       cleanupTempDir(archiveTempDir);

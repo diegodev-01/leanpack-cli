@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Command } from "commander";
-import { ProjectInspector } from "../inspector/project-inspector.js";
+import { ProjectInspector } from "./inspector/project-inspector.js";
 import { createProgressBar } from "../lib/utils/progress-bar.js";
 import {
   buildBundle,
@@ -13,7 +13,7 @@ import {
 } from "../modules/bundle-optimizer/bundle-optimizer.js";
 import { collectFiles } from "../modules/bundle-optimizer/helpers/files-collecter.js";
 import { uploadToS3 } from "../modules/s3-uploader/s3-uploader.js";
-import type { CliOptions } from "./index.js";
+import type { CliOptions } from "../cli.js";
 
 export type OptimizerMode = "bundle" | "copy";
 
@@ -214,7 +214,7 @@ export async function runInspection(
           progressBar.update(depPercent, `Dependencias (${measured})`);
         }
       },
-    })) as InspectionReport;
+    })) as unknown as InspectionReport;
     progressBar?.update(100, "Listo");
   } finally {
     progressBar?.stop();
@@ -413,7 +413,7 @@ export async function optimizeProject(
       savedVsBaselineBytes: baselineComparable ? savedVsBaselineBytes : null,
       reductionVsBaselinePercent,
       reductionVsFolderPercent,
-      prunedFilesCount: pruned.removedCount,
+      prunedFilesCount: pruned.removedCount ?? 0,
       baselineComparable,
     };
   } finally {
