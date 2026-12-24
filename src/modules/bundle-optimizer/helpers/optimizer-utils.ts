@@ -7,8 +7,8 @@ export function normalizeRelPath(filePath: string, baseDir?: string): string {
 
 function globToRegExpSource(glob: string): string {
   return glob
-    .replace(/[.+^${}()|[\]\\]/g, "\\$&") // escapa todo menos "*"
-    .replace(/\*/g, "[^/]*"); // "*" no cruza carpetas
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&") // escape everything except "*"
+    .replace(/\*/g, "[^/]*"); // "*" does not cross directories
 }
 
 export function matchesPattern(relPath: string, pattern: string): boolean {
@@ -16,17 +16,17 @@ export function matchesPattern(relPath: string, pattern: string): boolean {
   const segments = relPath.split("/");
   const fileName = segments[segments.length - 1] ?? "";
 
-  // Carpeta ("test/", ".git/", "__*/"): cualquier segmento que no sea el archivo
+  // Directory ("test/", ".git/", "__*/"): any segment other than the file name
   if (p.endsWith("/")) {
     const re = new RegExp(`^${globToRegExpSource(p.slice(0, -1))}$`);
     return segments.slice(0, -1).some((segment) => re.test(segment));
   }
 
-  // Ruta con carpetas ("src/mock.ts"): completa o como sufijo
+  // Path with directories ("src/mock.ts"): full match or as a suffix
   if (p.includes("/")) {
     return new RegExp(`(^|/)${globToRegExpSource(p)}$`).test(relPath);
   }
 
-  // Nombre de archivo ("*.map", ".env.*", "readme*")
+  // File name ("*.map", ".env.*", "readme*")
   return new RegExp(`^${globToRegExpSource(p)}$`).test(fileName);
 }

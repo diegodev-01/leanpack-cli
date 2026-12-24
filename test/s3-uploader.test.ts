@@ -109,7 +109,7 @@ describe("uploadToS3", () => {
 
     await expect(promise).rejects.toBeInstanceOf(S3UploadError);
     await expect(promise).rejects.toThrow(
-      `No se encontró el archivo a subir: ${missing}`,
+      `File to upload not found: ${missing}`,
     );
     await expect(promise).rejects.toHaveProperty("cause");
     expect(send).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe("uploadToS3", () => {
     expect(error.bucket).toBe("mi-bucket");
     expect(error.key).toBe("a/pkg.zip");
     expect(error.message).toBe(
-      "Error al subir s3://mi-bucket/a/pkg.zip: Access Denied",
+      "Failed to upload s3://mi-bucket/a/pkg.zip: Access Denied",
     );
   });
 
@@ -223,7 +223,7 @@ describe("uploadToS3", () => {
     }).catch((e: unknown) => e)) as S3UploadError;
 
     expect(error).toBeInstanceOf(S3UploadError);
-    expect(error.message).toBe("Error al subir s3://b/k: timeout");
+    expect(error.message).toBe("Failed to upload s3://b/k: timeout");
     expect(error.statusCode).toBeUndefined();
     expect(error.cause).toBe("timeout");
   });
@@ -257,7 +257,7 @@ describe("uploadToS3", () => {
 
     expect(error).toBeInstanceOf(S3UploadError);
     expect(error.message).toBe(
-      `La ruta a subir no es un archivo regular: ${tmpDir}`,
+      `Path to upload is not a regular file: ${tmpDir}`,
     );
     expect(send).not.toHaveBeenCalled();
   });
@@ -279,7 +279,7 @@ describe("uploadToS3", () => {
 
       expect(error).toBeInstanceOf(S3UploadError);
       expect(error.message).toBe(
-        `No se pudo leer el archivo a subir: ${zipPath}: permission denied`,
+        `Could not read file to upload: ${zipPath}: permission denied`,
       );
       expect(error.cause).toBe(eacces);
       expect(send).not.toHaveBeenCalled();
@@ -294,10 +294,10 @@ describe("uploadToS3", () => {
 
     await expect(
       uploadToS3({ filePath: missing, bucket: "  ", key: "k", client }),
-    ).rejects.toThrow("El nombre del bucket de S3 no puede estar vacío.");
+    ).rejects.toThrow("S3 bucket name cannot be empty.");
     await expect(
       uploadToS3({ filePath: missing, bucket: "b", key: "", client }),
-    ).rejects.toThrow("La clave (key) de S3 no puede estar vacía.");
+    ).rejects.toThrow("S3 key cannot be empty.");
     expect(send).not.toHaveBeenCalled();
   });
 });

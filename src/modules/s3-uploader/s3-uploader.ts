@@ -9,11 +9,11 @@ export interface UploadToS3Params {
   bucket: string;
   key: string;
   region?: string;
-  /** Tamaño máximo permitido en bytes; si el archivo lo excede no se llama a S3. */
+  /** Maximum allowed size in bytes; if the file exceeds it, S3 is not called. */
   maxBytes?: number;
-  /** Por defecto "application/zip". */
+  /** Defaults to "application/zip". */
   contentType?: string;
-  /** Cliente inyectado (tests). Si se pasa, uploadToS3 no lo destruye. */
+  /** Injected client (tests). If provided, uploadToS3 does not destroy it. */
   client?: S3Client;
 }
 
@@ -69,13 +69,13 @@ export async function uploadToS3({
   client: injectedClient,
 }: UploadToS3Params): Promise<void> {
   if (!bucket.trim()) {
-    throw new S3UploadError("El nombre del bucket de S3 no puede estar vacío.", {
+    throw new S3UploadError("S3 bucket name cannot be empty.", {
       bucket,
       key,
     });
   }
   if (!key.trim()) {
-    throw new S3UploadError("La clave (key) de S3 no puede estar vacía.", {
+    throw new S3UploadError("S3 key cannot be empty.", {
       bucket,
       key,
     });
@@ -86,19 +86,19 @@ export async function uploadToS3({
     stats = await fs.promises.stat(filePath);
   } catch (error) {
     const message = isErrnoCode(error, "ENOENT")
-      ? `No se encontró el archivo a subir: ${filePath}`
-      : `No se pudo leer el archivo a subir: ${filePath}: ${describeError(error)}`;
+      ? `File to upload not found: ${filePath}`
+      : `Could not read file to upload: ${filePath}: ${describeError(error)}`;
     throw new S3UploadError(message, { bucket, key, cause: error });
   }
   if (!stats.isFile()) {
     throw new S3UploadError(
-      `La ruta a subir no es un archivo regular: ${filePath}`,
+      `Path to upload is not a regular file: ${filePath}`,
       { bucket, key },
     );
   }
   const fileSize = stats.size;
 
-  // Nada toca la red ni abre el archivo hasta que pasa la validación de tamaño.
+  // Nothing touches the network or opens the file until the size check passes.
   if (maxBytes !== undefined && fileSize > maxBytes) {
     throw new MaxSizeExceededError(fileSize, maxBytes / MB);
   }
@@ -121,7 +121,7 @@ export async function uploadToS3({
   } catch (error) {
     const sdkError = (error ?? {}) as SdkErrorLike;
     throw new S3UploadError(
-      `Error al subir s3://${bucket}/${key}: ${describeError(error)}`,
+      `Failed to upload s3://${bucket}/${key}: ${describeError(error)}`,
       {
         bucket,
         key,

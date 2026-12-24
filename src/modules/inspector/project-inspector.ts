@@ -213,14 +213,14 @@ export class ProjectInspector {
     const hasPackageJson = await this.exists(packageJsonPath);
 
     const entryPoints = options.entryPoints ?? [];
-    const sourceFiles = await this.collectSourceFiles(rootPath); // solo respaldo
+    const sourceFiles = await this.collectSourceFiles(rootPath); // fallback only
     let detected = new Set<string>();
     let prodNames: string[] = [];
     let closureBytes = 0;
     let closureCount = 0;
 
     if (!hasPackageJson) {
-      warnings.push("No se encontró package.json en la raíz del proyecto.");
+      warnings.push("package.json not found in the project root.");
     } else {
       try {
         const pkg = JSON.parse(await fs.readFile(packageJsonPath, "utf-8")) as {
@@ -247,7 +247,7 @@ export class ProjectInspector {
           );
         }
         if (detected.size === 0) {
-          // Respaldo: regex sobre todo el código (menos fiable)
+          // Fallback: regex over all source code (less reliable)
           for (const file of sourceFiles) {
             const content = await fs.readFile(file, "utf-8");
             for (const spec of this.extractSpecifiersFromCode(content)) {
@@ -256,7 +256,7 @@ export class ProjectInspector {
             }
           }
           warnings.push(
-            "Sin entry points: el análisis de dependencias es aproximado.",
+            "No entry points: dependency analysis is approximate.",
           );
         }
 
@@ -292,13 +292,13 @@ export class ProjectInspector {
 
         if (prodNames.some((n) => AWS_SDK_V3.test(n))) {
           warnings.push(
-            "Usas @aws-sdk/*: el runtime Node 18+ de Lambda ya lo incluye; márcalo como external para ahorrar peso.",
+            "You use @aws-sdk/*: the Lambda Node 18+ runtime already includes it; mark it as external to save weight.",
           );
         }
         const natives = prodNames.filter((n) => NATIVE_PACKAGES.has(n));
         if (natives.length > 0) {
           warnings.push(
-            `Binarios nativos (${natives.join(", ")}): deben compilarse para Linux/arquitectura de Lambda.`,
+            `Native binaries (${natives.join(", ")}): they must be compiled for the Lambda Linux architecture.`,
           );
         }
         const front = [...prod, ...dev].filter((n) =>
@@ -306,19 +306,19 @@ export class ProjectInspector {
         );
         if (front.length > 0) {
           warnings.push(
-            `Proyecto frontend detectado (${front.join(", ")}); esta herramienta está pensada para serverless y el análisis puede no ser fiable.`,
+            `Frontend project detected (${front.join(", ")}); this tool targets serverless projects and the analysis may be unreliable.`,
           );
         }
       } catch (error) {
         warnings.push(
-          `No se pudo analizar package.json: ${error instanceof Error ? error.message : String(error)}`,
+          `Could not parse package.json: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
 
     if (!hasNodeModules) {
       warnings.push(
-        "No se encontró node_modules; el peso medido solo refleja código fuente.",
+        "node_modules not found; the measured size only reflects source code.",
       );
     }
 
@@ -521,7 +521,7 @@ export class ProjectInspector {
         packages: "external",
         platform: "node",
         write: false,
-        outdir: "out", // requerido con varios entry points; con write:false no se escribe nada
+        outdir: "out", // required with multiple entry points; nothing is written with write:false
         metafile: true,
         logLevel: "silent",
         absWorkingDir: rootPath,
@@ -536,9 +536,9 @@ export class ProjectInspector {
       for (const w of result.warnings) warnings.push(`esbuild: ${w.text}`);
     } catch (error) {
       warnings.push(
-        `No se pudo analizar los imports con esbuild (${error instanceof Error ? error.message : String(error)}); se usó el análisis aproximado.`,
+        `Could not analyze imports with esbuild (${error instanceof Error ? error.message : String(error)}); fell back to approximate analysis.`,
       );
-      return new Set(); // el llamador usa el respaldo con regex
+      return new Set(); // the caller falls back to regex
     }
     return pkgs;
   }

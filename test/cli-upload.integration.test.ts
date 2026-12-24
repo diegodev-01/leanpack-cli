@@ -42,9 +42,9 @@ describe("CLI: reporte JSON ante fallos de límite o de subida", () => {
       );
 
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain("excede el límite --max-mb");
+      expect(result.stderr).toContain("exceeds the --max-mb limit");
       expect(result.stdout).toContain(
-        "Subida a S3 omitida: el paquete excede --max-mb.",
+        "S3 upload skipped: the package exceeds --max-mb.",
       );
       // Ninguna petición llegó a S3.
       expect(s3.requests).toHaveLength(0);
@@ -65,14 +65,14 @@ describe("CLI: reporte JSON ante fallos de límite o de subida", () => {
       const result = await run(["--bucket", "b", "--json", reportPath], s3.endpoint);
 
       expect(result.status).toBe(1);
-      expect(result.stdout).toContain("Error al subir a S3:");
+      expect(result.stdout).toContain("S3 upload failed:");
       expect(s3.requests.filter((r) => r.method === "PUT").length).toBeGreaterThanOrEqual(1);
 
       const report = JSON.parse(fs.readFileSync(reportPath, "utf-8"));
       expect(report.s3.uploaded).toBe(false);
       expect(report.s3.bucket).toBe("b");
       expect(report.s3.uri).toBeNull();
-      expect(report.s3.error.message).toContain("Error al subir s3://b/");
+      expect(report.s3.error.message).toContain("Failed to upload s3://b/");
       expect(report.s3.error.statusCode).toBe(403);
       expect(report.s3.error.code).toBe("AccessDenied");
     } finally {
@@ -88,11 +88,11 @@ describe("CLI: reporte JSON ante fallos de límite o de subida", () => {
     );
 
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain("Error al subir a S3:");
+    expect(result.stdout).toContain("S3 upload failed:");
 
     const report = JSON.parse(fs.readFileSync(reportPath, "utf-8"));
     expect(report.s3.uploaded).toBe(false);
-    expect(report.s3.error.message).toContain("Error al subir s3://b/");
+    expect(report.s3.error.message).toContain("Failed to upload s3://b/");
     expect(report.s3.error.statusCode).toBeNull();
   }, 40_000);
 });

@@ -6,7 +6,7 @@ export class MaxSizeExceededError extends Error {
 
   constructor(sizeBytes: number, maxMb: number) {
     super(
-      `El paquete (${(sizeBytes / MB).toFixed(2)} MB) excede el límite --max-mb de ${maxMb} MB.`,
+      `The package (${(sizeBytes / MB).toFixed(2)} MB) exceeds the --max-mb limit of ${maxMb} MB.`,
     );
     this.name = "MaxSizeExceededError";
     this.sizeBytes = sizeBytes;
@@ -15,8 +15,8 @@ export class MaxSizeExceededError extends Error {
 }
 
 /**
- * Lanza MaxSizeExceededError si el tamaño supera estrictamente el límite.
- * No hace nada cuando no hay límite definido.
+ * Throws MaxSizeExceededError if the size is strictly greater than the limit.
+ * Does nothing when no limit is set.
  */
 export function assertWithinMaxMb(
   sizeBytes: number,

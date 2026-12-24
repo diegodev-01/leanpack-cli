@@ -35,14 +35,14 @@ export interface CliOptions {
   installProd: boolean;
 }
 
-// Límites de Lambda en bytes, con MB binario (1024 * 1024) de size-limit.ts,
-// la misma unidad que --max-mb. Solo generan avisos por pantalla: no cambian
-// el código de salida, la decisión de subir a S3 ni el reporte JSON.
-// El presupuesto del usuario es --max-mb: ese sí bloquea la subida y sale con 1.
+// Lambda limits in bytes, using the binary MB (1024 * 1024) from size-limit.ts,
+// the same unit as --max-mb. They only print warnings: they do not change the
+// exit code, the S3 upload decision, or the JSON report.
+// The user's budget is --max-mb: that one blocks the upload and exits with 1.
 
-// 50 MB: límite del zip al subirlo directo a Lambda (vía S3 no aplica).
+// 50 MB: zip limit for direct upload to Lambda (does not apply via S3).
 const LAMBDA_ZIP_LIMIT = 50 * MB;
-// 250 MB: límite descomprimido, incluyendo las capas (layers).
+// 250 MB: unzipped limit, including layers.
 const LAMBDA_UNZIPPED_LIMIT = 250 * MB;
 
 const PRUNE_PATTERNS = [
@@ -63,7 +63,7 @@ const PRUNE_PATTERNS = [
 function parseMaxMb(value: string): number {
   const parsedValue = Number(value.trim());
   if (!Number.isFinite(parsedValue) || parsedValue <= 0) {
-    throw new InvalidArgumentError("Debe ser un número positivo.");
+    throw new InvalidArgumentError("Must be a positive number.");
   }
   return parsedValue;
 }
@@ -77,41 +77,41 @@ const program = new Command();
 program
   .name("leanpack")
   .description(
-    "CLI que audita, adelgaza y empaqueta proyectos serverless para AWS, y reporta cuánto peso se ahorró",
+    "CLI that audits, slims down, and packages serverless projects for AWS, and reports how much weight was saved",
   )
   .version("1.0.0")
-  .argument("[targetPath]", "Carpeta del proyecto Serverless a analizar", ".")
-  .option("--bucket <bucket>", "Bucket de Amazon S3 destino")
-  .option("--prefix <prefix>", "Prefijo o carpeta dentro del bucket S3", "")
-  .option("--no-upload", "No subir el paquete optimizado a S3")
+  .argument("[targetPath]", "Serverless project directory to analyze", ".")
+  .option("--bucket <bucket>", "Target Amazon S3 bucket")
+  .option("--prefix <prefix>", "Prefix (folder) inside the S3 bucket", "")
+  .option("--no-upload", "Do not upload the optimized package to S3")
   .option(
     "--json [outputPath]",
-    "Exportar reporte JSON (sin ruta: <proyecto>/leanpack-report.json; '-' para stdout)",
+    "Export a JSON report (no path: <project>/leanpack-report.json; '-' for stdout)",
   )
   .option(
     "--max-mb <maxMb>",
-    "Umbral máximo permitido en MB (código de salida 1 si excede)",
+    "Maximum allowed package size in MB (exit code 1 if exceeded)",
     parseMaxMb,
   )
   .option(
     "--out <dir>",
-    "Carpeta donde guardar el .zip (por defecto <proyecto>/.leanpack)",
+    "Directory to save the .zip in (default: <project>/.leanpack)",
   )
   .option(
     "--no-external-sdk",
-    "Incluir @aws-sdk/* dentro del bundle (por defecto se excluye)",
+    "Include @aws-sdk/* in the bundle (excluded by default)",
   )
   .option(
     "--install-prod",
-    "En modo copy, instalar dependencias de producción en el paquete",
+    "In copy mode, install production dependencies into the package",
     false,
   )
   .option(
     "--verbose",
-    "Mostrar información detallada durante la ejecución",
+    "Show detailed output while running",
     false,
   )
-  .option("--help", "Mostrar ayuda y ejemplos de uso", false)
+  .option("--help", "Show help and usage examples", false)
   .action(async (targetPath: string, options: CliOptions) => {
     const resolvedPath = path.resolve(process.cwd(), targetPath);
     if (options.help) {
@@ -123,27 +123,27 @@ program
       !fs.existsSync(resolvedPath) ||
       !fs.statSync(resolvedPath).isDirectory()
     ) {
-      program.error(`La ruta no existe o no es un directorio: ${resolvedPath}`);
+      program.error(`Path does not exist or is not a directory: ${resolvedPath}`);
     }
 
     if (options.upload && !options.bucket) {
       program.error(
-        "El bucket de S3 es requerido, debes indicar --bucket <bucket> o usar --no-upload.",
+        "An S3 bucket is required: pass --bucket <bucket> or use --no-upload.",
       );
     } else if (!options.upload && options.bucket) {
       console.warn(
-        "Advertencia: se indicó un bucket de S3 pero también --no-upload, el paquete no se subirá.",
+        "Warning: an S3 bucket was given together with --no-upload; the package will not be uploaded.",
       );
     }
 
     if (options.bucket) {
       const bucketName = options.bucket.trim();
       if (!bucketName) {
-        program.error("El nombre del bucket de S3 no puede estar vacío.");
+        program.error("S3 bucket name cannot be empty.");
       }
     }
 
-    // --- Salida -----------------------------------------------------------
+    // --- Output -----------------------------------------------------------
     const jsonToStdout = options.json === "-";
     const out = (msg = "") =>
       jsonToStdout ? console.error(msg) : console.log(msg);
@@ -156,7 +156,7 @@ program
       for (const item of items) out(`- ${item}`);
     };
 
-    // --- Entry points y modo (antes de inspeccionar) -----------------------
+    // --- Entry points and mode (before inspection) -------------------------
     const {
       entries: entryPoints,
       source: entrySource,
@@ -164,7 +164,7 @@ program
     } = resolveEntryPoints(resolvedPath);
     const optimizerMode = entryPoints.length > 0 ? "bundle" : "copy";
 
-    // --- Inspección ---------------------------------------------------------
+    // --- Inspection ---------------------------------------------------------
     const progressBar =
       !options.verbose && !jsonToStdout && process.stdout.isTTY
         ? createProgressBar()
@@ -173,7 +173,7 @@ program
 
     let report;
     try {
-      progressBar?.update(5, "Iniciando inspección...");
+      progressBar?.update(5, "Starting inspection...");
       report = await inspector.inspect(resolvedPath, {
         entryPoints,
         onProgress(progress) {
@@ -184,57 +184,57 @@ program
               5 + Math.min(60, (progress.fileCount / 500) * 60);
             progressBar.update(
               scanPercent,
-              `Escaneando (${progress.fileCount} archivos)`,
+              `Scanning (${progress.fileCount} files)`,
             );
           } else {
             const measured = progress.dependenciesMeasured ?? 0;
             const depPercent = 65 + Math.min(33, (measured / 150) * 33);
-            progressBar.update(depPercent, `Dependencias (${measured})`);
+            progressBar.update(depPercent, `Dependencies (${measured})`);
           }
         },
       });
-      progressBar?.update(100, "Listo");
+      progressBar?.update(100, "Done");
     } finally {
       progressBar?.stop();
     }
     report.warnings.push(...entryWarnings);
 
-    // --- Resumen de la inspección -------------------------------------------
-    out(`Proyecto: ${report.rootPath}`);
+    // --- Inspection summary -------------------------------------------------
+    out(`Project: ${report.rootPath}`);
     out(
-      `Peso total: ${formatMb(report.totalBytes)} (${report.fileCount} archivos, ${report.directoryCount} carpetas)`,
+      `Total size: ${formatMb(report.totalBytes)} (${report.fileCount} files, ${report.directoryCount} directories)`,
     );
     out(
-      `Archivos/carpetas prescindibles: ${report.unnecessaryFiles.length} (${formatMb(report.unnecessaryBytes)})`,
+      `Unnecessary files/directories: ${report.unnecessaryFiles.length} (${formatMb(report.unnecessaryBytes)})`,
     );
     out(
-      `Entry points (${entrySource}): ${entryPoints.length || "ninguno"} -> modo ${optimizerMode}`,
+      `Entry points (${entrySource}): ${entryPoints.length || "none"} -> mode ${optimizerMode}`,
     );
 
     section(
-      `Dependencias de producción usadas (${report.usedPackages.length}):`,
+      `Used production dependencies (${report.usedPackages.length}):`,
       report.usedPackages.map((pkg) => pkg.name),
-      "Dependencias de producción usadas: ninguna detectada.",
+      "Used production dependencies: none detected.",
     );
     section(
-      "Dependencias de producción no usadas (candidatas a revisar):",
+      "Unused production dependencies (candidates for review):",
       report.unusedPackages.map((pkg) => pkg.name),
-      "Dependencias de producción no usadas: ninguna detectada.",
+      "Unused production dependencies: none detected.",
     );
     section(
-      "Imports sin declarar en package.json (fallarán tras `npm ci`):",
+      "Imports not declared in package.json (will fail after `npm ci`):",
       report.undeclaredImports,
     );
     section(
       optimizerMode === "copy"
-        ? "Imports que solo están en devDependencies (NO viajan en el paquete):"
-        : "Imports que solo están en devDependencies (ok en bundle, pero no en copy):",
+        ? "Imports found only in devDependencies (NOT shipped in the package):"
+        : "Imports found only in devDependencies (fine in bundle mode, not in copy mode):",
       report.devOnlyImports,
     );
 
     if (options.verbose && report.unnecessaryFiles.length > 0) {
       section(
-        `Detalle de prescindibles (peso total: ${formatMb(report.unnecessaryBytes)}):`,
+        `Unnecessary items detail (total size: ${formatMb(report.unnecessaryBytes)}):`,
         report.unnecessaryFiles.map(
           (item) =>
             `[${item.reason}] ${item.relativePath} (${formatMb(item.sizeBytes)})`,
@@ -247,17 +247,17 @@ program
         ? report.heavyDependencies
         : report.heavyDependencies.slice(0, 5);
       section(
-        "Dependencias de producción más pesadas (peso propio):",
+        "Heaviest production dependencies (own size):",
         depsToShow.map((dep) => `${dep.name}: ${formatMb(dep.sizeBytes)}`),
       );
     }
 
     if (report.warnings.length > 0) {
-      out("\nAvisos:");
+      out("\nWarnings:");
       for (const warning of report.warnings) out(`  ! ${warning}`);
     }
 
-    // --- Optimización -------------------------------------------------------
+    // --- Optimization -------------------------------------------------------
     const archiveTempDir = fs.mkdtempSync(
       path.join(os.tmpdir(), "leanpack-zip-"),
     );
@@ -280,13 +280,13 @@ program
       let files = bundleResult.files;
 
       if (optimizerMode === "copy" && options.installProd) {
-        out("\nInstalando dependencias de producción en el paquete...");
+        out("\nInstalling production dependencies into the package...");
         try {
           installProductionDeps(bundlePath);
-          files = collectFiles(bundlePath); // recolectar de nuevo tras instalar
+          files = collectFiles(bundlePath); // collect again after installing
         } catch (error) {
           out(
-            `  ! No se pudieron instalar las dependencias: ${error instanceof Error ? error.message : String(error)}`,
+            `  ! Could not install dependencies: ${error instanceof Error ? error.message : String(error)}`,
           );
         }
       }
@@ -319,7 +319,7 @@ program
           ? Number(((savedVsBaseline / report.baselineBytes) * 100).toFixed(2))
           : null;
 
-      // Conservar el zip antes de que el finally borre el directorio temporal
+      // Keep the zip before the finally block deletes the temp directory
       const outDir = path.resolve(
         process.cwd(),
         options.out ?? path.join(resolvedPath, ".leanpack"),
@@ -328,41 +328,41 @@ program
       const finalZip = path.join(outDir, path.basename(archive.archivePath));
       fs.copyFileSync(archive.archivePath, finalZip);
 
-      out(`\nOptimización (${optimizerMode}):`);
-      out(`  - Archivos podados: ${pruned.removedCount}`);
-      out(`  - Peso optimizado (.zip): ${formatMb(archive.size)}`);
-      out(`  - Tamaño descomprimido: ${formatMb(unzippedBytes)}`);
+      out(`\nOptimization (${optimizerMode}):`);
+      out(`  - Pruned files: ${pruned.removedCount}`);
+      out(`  - Optimized size (.zip): ${formatMb(archive.size)}`);
+      out(`  - Unzipped size: ${formatMb(unzippedBytes)}`);
       out(
-        `  - Base de comparación: ${formatMb(report.baselineBytes)} (código + ${report.productionPackagesCount} paquetes de producción)`,
+        `  - Baseline: ${formatMb(report.baselineBytes)} (code + ${report.productionPackagesCount} production packages)`,
       );
       if (reductionVsBaselinePercent !== null) {
         out(
-          `  - Ahorro vs base: ${formatMb(savedVsBaseline)} (${reductionVsBaselinePercent}%)`,
+          `  - Savings vs baseline: ${formatMb(savedVsBaseline)} (${reductionVsBaselinePercent}%)`,
         );
       } else {
         out(
-          "  ! Modo copy sin --install-prod: el paquete no incluye dependencias, no se compara con la base.",
+          "  ! Copy mode without --install-prod: the package has no dependencies, so it is not compared against the baseline.",
         );
       }
       out(
-        `  - Ahorro vs carpeta completa: ${formatMb(savedBytes)} (${reductionPercent}%)`,
+        `  - Savings vs full directory: ${formatMb(savedBytes)} (${reductionPercent}%)`,
       );
-      out(`  - Paquete guardado en: ${finalZip}`);
+      out(`  - Package saved to: ${finalZip}`);
 
       for (const warning of bundleResult.warnings ?? []) {
         out(`  ! esbuild: ${warning}`);
       }
       if (archive.size > LAMBDA_ZIP_LIMIT) {
         out(
-          "  ! El zip supera 50 MB: no se puede subir directo a Lambda (usa S3 o capas).",
+          "  ! The zip exceeds 50 MB: it cannot be uploaded directly to Lambda (use S3 or layers).",
         );
       }
       if (unzippedBytes > LAMBDA_UNZIPPED_LIMIT) {
-        out("  ! Descomprimido supera 250 MB: excede el límite de Lambda.");
+        out("  ! Unzipped size exceeds 250 MB: it exceeds the Lambda limit.");
       }
 
-      // El umbral --max-mb se evalúa antes de cualquier trabajo con S3.
-      // Los errores (límite o subida) se lanzan al final para que el reporte exista aunque falle.
+      // The --max-mb limit is checked before any S3 work.
+      // Errors (limit or upload) are thrown at the end so the report exists even on failure.
       let limitError: MaxSizeExceededError | undefined;
       try {
         assertWithinMaxMb(archive.size, options.maxMb);
@@ -402,7 +402,7 @@ program
         const zipName = path.basename(finalZip);
         const key = cleanPrefix ? `${cleanPrefix}/${zipName}` : zipName;
 
-        out(`\nSubiendo paquete a s3://${bucket}/${key}...`);
+        out(`\nUploading package to s3://${bucket}/${key}...`);
         try {
           await uploadToS3({
             filePath: finalZip,
@@ -418,7 +418,7 @@ program
             key,
             uri: `s3://${bucket}/${key}`,
           };
-          out(`  - Subido correctamente a: ${s3Result.uri}`);
+          out(`  - Uploaded successfully to: ${s3Result.uri}`);
         } catch (error) {
           uploadError = error;
           const isS3Error = error instanceof S3UploadError;
@@ -434,15 +434,15 @@ program
               statusCode: (isS3Error ? error.statusCode : undefined) ?? null,
             },
           };
-          out(`  ! Error al subir a S3: ${message}`);
+          out(`  ! S3 upload failed: ${message}`);
         }
       } else if (uploadDecision === "skip-limit-exceeded") {
-        out("  ! Subida a S3 omitida: el paquete excede --max-mb.");
+        out("  ! S3 upload skipped: the package exceeds --max-mb.");
       } else if (uploadDecision === "skip-no-upload") {
-        out("  - Subida a S3 omitida (--no-upload).");
+        out("  - S3 upload skipped (--no-upload).");
       }
 
-      // --- Reporte JSON -------------------------------------------------------
+      // --- JSON report --------------------------------------------------------
       const finalReport = {
         timestamp: new Date().toISOString(),
         projectPath: resolvedPath,
@@ -493,7 +493,7 @@ program
             outputPath,
             JSON.stringify(finalReport, null, 2) + "\n",
           );
-          out(`  - Reporte JSON guardado en: ${outputPath}`);
+          out(`  - JSON report saved to: ${outputPath}`);
         }
       }
 
@@ -507,6 +507,6 @@ program
 
 program.parseAsync(process.argv).catch((error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`Error al ejecutar el comando: ${message}`);
+  console.error(`Command failed: ${message}`);
   process.exit(1);
 });
