@@ -1,6 +1,6 @@
 {
   "name": "leanpack",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "A cli tool to inspect, optimize, upload & make a savings report",
   "license": "MIT",
   "author": "diegodev-01",
