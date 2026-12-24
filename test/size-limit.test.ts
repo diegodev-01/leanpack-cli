@@ -36,7 +36,7 @@ describe("assertWithinMaxMb", () => {
     expect(error.sizeBytes).toBe(sizeBytes);
     expect(error.maxMb).toBe(5);
     expect(error.message).toBe(
-      "El paquete (5.10 MB) excede el límite --max-mb de 5 MB.",
+      "The package (5.10 MB) exceeds the --max-mb limit of 5 MB.",
     );
   });
 });

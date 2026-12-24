@@ -5,16 +5,16 @@ export type UploadDecision =
   | "skip-no-bucket";
 
 export interface UploadDecisionInput {
-  /** `false` cuando el usuario pasó --no-upload. */
+  /** `false` when the user passed --no-upload. */
   upload: boolean;
   bucket?: string;
-  /** `true` si el paquete excede --max-mb. */
+  /** `true` if the package exceeds --max-mb. */
   limitExceeded: boolean;
 }
 
 /**
- * Decide si se debe subir el paquete. El límite --max-mb se evalúa antes de
- * cualquier trabajo con S3: si se excede, nunca se sube.
+ * Decides whether the package should be uploaded. The --max-mb limit is
+ * checked before any S3 work: if it is exceeded, nothing is uploaded.
  */
 export function decideUpload({
   upload,

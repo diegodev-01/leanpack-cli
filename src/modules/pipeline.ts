@@ -147,21 +147,21 @@ export function resolveRuntimeContext(
     !fs.existsSync(resolvedPath) ||
     !fs.statSync(resolvedPath).isDirectory()
   ) {
-    program.error(`La ruta no existe o no es un directorio: ${resolvedPath}`);
+    program.error(`Path does not exist or is not a directory: ${resolvedPath}`);
   }
 
   if (options.upload && !options.bucket) {
     program.error(
-      "El bucket de S3 es requerido, debes indicar --bucket <bucket> o usar --no-upload.",
+      "An S3 bucket is required: pass --bucket <bucket> or use --no-upload.",
     );
   } else if (!options.upload && options.bucket) {
     console.warn(
-      "Advertencia: se indicó un bucket de S3 pero también --no-upload, el paquete no se subirá.",
+      "Warning: an S3 bucket was given together with --no-upload; the package will not be uploaded.",
     );
   }
 
   if (options.bucket !== undefined && options.bucket.trim() === "") {
-    program.error("El nombre del bucket de S3 no puede estar vacío.");
+    program.error("S3 bucket name cannot be empty.");
   }
 
   const outDir = path.resolve(
@@ -196,7 +196,7 @@ export async function runInspection(
 
   let report: InspectionReport;
   try {
-    progressBar?.update(5, "Iniciando inspección...");
+    progressBar?.update(5, "Starting inspection...");
     report = (await inspector.inspect(resolvedPath, {
       entryPoints,
       onProgress(progress) {
@@ -206,16 +206,16 @@ export async function runInspection(
           const scanPercent = 5 + Math.min(60, (progress.fileCount / 500) * 60);
           progressBar.update(
             scanPercent,
-            `Escaneando (${progress.fileCount} archivos)`,
+            `Scanning (${progress.fileCount} files)`,
           );
         } else {
           const measured = progress.dependenciesMeasured ?? 0;
           const depPercent = 65 + Math.min(33, (measured / 150) * 33);
-          progressBar.update(depPercent, `Dependencias (${measured})`);
+          progressBar.update(depPercent, `Dependencies (${measured})`);
         }
       },
     })) as unknown as InspectionReport;
-    progressBar?.update(100, "Listo");
+    progressBar?.update(100, "Done");
   } finally {
     progressBar?.stop();
   }
@@ -233,46 +233,46 @@ export function printSummary(
 ): void {
   const { out, options } = ctx;
 
-  out(`Proyecto: ${report.rootPath}`);
+  out(`Project: ${report.rootPath}`);
   out(
-    `Peso total: ${formatMb(report.totalBytes)} (${report.fileCount} archivos, ${report.directoryCount} carpetas)`,
+    `Total size: ${formatMb(report.totalBytes)} (${report.fileCount} files, ${report.directoryCount} directories)`,
   );
   out(
-    `Archivos/carpetas prescindibles: ${report.unnecessaryFiles.length} (${formatMb(report.unnecessaryBytes)})`,
+    `Unnecessary files/directories: ${report.unnecessaryFiles.length} (${formatMb(report.unnecessaryBytes)})`,
   );
   out(
-    `Entry points (${entrySource}): ${entryPoints.length || "ninguno"} -> modo ${mode}`,
+    `Entry points (${entrySource}): ${entryPoints.length || "none"} -> mode ${mode}`,
   );
 
   printSection(
     out,
-    `Dependencias de producción usadas (${report.usedPackages.length}):`,
+    `Used production dependencies (${report.usedPackages.length}):`,
     report.usedPackages.map((pkg) => pkg.name),
-    "Dependencias de producción usadas: ninguna detectada.",
+    "Used production dependencies: none detected.",
   );
   printSection(
     out,
-    "Dependencias de producción no usadas (candidatas a revisar):",
+    "Unused production dependencies (candidates for review):",
     report.unusedPackages.map((pkg) => pkg.name),
-    "Dependencias de producción no usadas: ninguna detectada.",
+    "Unused production dependencies: none detected.",
   );
   printSection(
     out,
-    "Imports sin declarar en package.json (fallarán tras `npm ci`):",
+    "Imports not declared in package.json (will fail after `npm ci`):",
     report.undeclaredImports,
   );
   printSection(
     out,
     mode === "copy"
-      ? "Imports que solo están en devDependencies (NO viajan en el paquete):"
-      : "Imports que solo están en devDependencies (ok en bundle, pero no en copy):",
+      ? "Imports found only in devDependencies (NOT shipped in the package):"
+      : "Imports found only in devDependencies (fine in bundle mode, not in copy mode):",
     report.devOnlyImports,
   );
 
   if (options.verbose && report.unnecessaryFiles.length > 0) {
     printSection(
       out,
-      `Detalle de prescindibles (peso total: ${formatMb(report.unnecessaryBytes)}):`,
+      `Unnecessary items detail (total size: ${formatMb(report.unnecessaryBytes)}):`,
       report.unnecessaryFiles.map(
         (item) =>
           `[${item.reason}] ${item.relativePath} (${formatMb(item.sizeBytes)})`,
@@ -286,13 +286,13 @@ export function printSummary(
       : report.heavyDependencies.slice(0, 5);
     printSection(
       out,
-      "Dependencias de producción más pesadas (peso propio):",
+      "Heaviest production dependencies (own size):",
       depsToShow.map((dep) => `${dep.name}: ${formatMb(dep.sizeBytes)}`),
     );
   }
 
   if (report.warnings.length > 0) {
-    out("\nAvisos:");
+    out("\nWarnings:");
     for (const warning of report.warnings) out(`  ! ${warning}`);
   }
 }
@@ -326,13 +326,13 @@ export async function optimizeProject(
     let files = bundleResult.files;
 
     if (mode === "copy" && options.installProd) {
-      out("\nInstalando dependencias de producción en el paquete...");
+      out("\nInstalling production dependencies into the package...");
       try {
         installProductionDeps(bundlePath);
         files = collectFiles(bundlePath);
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        out(`  ! No se pudieron instalar las dependencias: ${reason}`);
+        out(`  ! Could not install dependencies: ${reason}`);
       }
     }
 
@@ -372,37 +372,37 @@ export async function optimizeProject(
     const finalZip = path.join(outDir, path.basename(archive.archivePath));
     fs.copyFileSync(archive.archivePath, finalZip);
 
-    out(`\nOptimización (${mode}):`);
-    out(`  - Archivos podados: ${pruned.removedCount}`);
-    out(`  - Peso optimizado (.zip): ${formatMb(archive.size)}`);
-    out(`  - Tamaño descomprimido: ${formatMb(unzippedBytes)}`);
+    out(`\nOptimization (${mode}):`);
+    out(`  - Pruned files: ${pruned.removedCount}`);
+    out(`  - Optimized size (.zip): ${formatMb(archive.size)}`);
+    out(`  - Unzipped size: ${formatMb(unzippedBytes)}`);
     out(
-      `  - Base de comparación: ${formatMb(report.baselineBytes)} (código + ${report.productionPackagesCount} paquetes de producción)`,
+      `  - Baseline: ${formatMb(report.baselineBytes)} (code + ${report.productionPackagesCount} production packages)`,
     );
     if (reductionVsBaselinePercent !== null) {
       out(
-        `  - Ahorro vs base: ${formatMb(savedVsBaselineBytes)} (${reductionVsBaselinePercent}%)`,
+        `  - Savings vs baseline: ${formatMb(savedVsBaselineBytes)} (${reductionVsBaselinePercent}%)`,
       );
     } else {
       out(
-        "  ! Modo copy sin --install-prod: el paquete no incluye dependencias, no se compara con la base.",
+        "  ! Copy mode without --install-prod: the package has no dependencies, so it is not compared against the baseline.",
       );
     }
     out(
-      `  - Ahorro vs carpeta completa: ${formatMb(savedBytes)} (${reductionVsFolderPercent}%)`,
+      `  - Savings vs full directory: ${formatMb(savedBytes)} (${reductionVsFolderPercent}%)`,
     );
-    out(`  - Paquete guardado en: ${finalZip}`);
+    out(`  - Package saved to: ${finalZip}`);
 
     for (const warning of bundleResult.warnings ?? []) {
       out(`  ! esbuild: ${warning}`);
     }
     if (archive.size > LAMBDA_ZIP_LIMIT) {
       out(
-        "  ! El zip supera 50 MB: no se puede subir directo a Lambda (usa S3 o capas).",
+        "  ! The zip exceeds 50 MB: it cannot be uploaded directly to Lambda (use S3 or layers).",
       );
     }
     if (unzippedBytes > LAMBDA_UNZIPPED_LIMIT) {
-      out("  ! Descomprimido supera 250 MB: excede el límite de Lambda.");
+      out("  ! Unzipped size exceeds 250 MB: it exceeds the Lambda limit.");
     }
 
     return {
@@ -429,7 +429,7 @@ export async function handleUpload(
   const { options, out } = ctx;
 
   if (!options.upload) {
-    out("  - Subida a S3 omitida (--no-upload).");
+    out("  - S3 upload skipped (--no-upload).");
     return {
       uploaded: false,
       bucket: options.bucket ?? null,
@@ -452,7 +452,7 @@ export async function handleUpload(
   const zipName = path.basename(finalZip);
   const key = cleanPrefix ? `${cleanPrefix}/${zipName}` : zipName;
 
-  out(`\nSubiendo paquete a s3://${bucket}/${key}...`);
+  out(`\nUploading package to s3://${bucket}/${key}...`);
   await uploadToS3({
     filePath: finalZip,
     bucket,
@@ -460,7 +460,7 @@ export async function handleUpload(
   });
 
   const uri = `s3://${bucket}/${key}`;
-  out(`  - Subido correctamente a: ${uri}`);
+  out(`  - Uploaded successfully to: ${uri}`);
 
   return {
     uploaded: true,
@@ -535,5 +535,5 @@ export function writeJsonReport(
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   fs.writeFileSync(outputPath, serialized);
-  out(`  - Reporte JSON guardado en: ${outputPath}`);
+  out(`  - JSON report saved to: ${outputPath}`);
 }

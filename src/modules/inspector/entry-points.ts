@@ -36,7 +36,7 @@ export function resolveEntryPoints(root: string): {
       const raw = doc?.functions;
       if (typeof raw === "string") {
         warnings.push(
-          `functions en ${name} apunta a otro archivo (${raw}); no se resolvió.`,
+          `functions in ${name} points to another file (${raw}); not resolved.`,
         );
         break;
       }
@@ -51,7 +51,7 @@ export function resolveEntryPoints(root: string): {
           if (resolved) entries.add(resolved);
           else
             warnings.push(
-              `No se encontró el archivo del handler "${handler}".`,
+              `Handler file not found for "${handler}".`,
             );
         }
       }
@@ -59,7 +59,7 @@ export function resolveEntryPoints(root: string): {
         return { entries: [...entries], source: name, warnings };
     } catch (error) {
       warnings.push(
-        `No se pudo leer ${name}: ${error instanceof Error ? error.message : String(error)}`,
+        `Could not read ${name}: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
     break;
@@ -69,10 +69,10 @@ export function resolveEntryPoints(root: string): {
     fs.existsSync(f),
   );
   if (entries.length === 0)
-    warnings.push("No se encontraron entry points; se usará modo copy.");
+    warnings.push("No entry points found; copy mode will be used.");
   return {
     entries,
-    source: entries.length ? "convención (src/handler|index)" : "ninguno",
+    source: entries.length ? "convention (src/handler|index)" : "none",
     warnings,
   };
 }

@@ -56,7 +56,7 @@ describe("CLI: modo bundle vs copy", () => {
     expect(report.unzippedBytes).toBeGreaterThan(0);
     expect(fs.existsSync(report.artifactPath)).toBe(true);
     expect(report.s3.uploaded).toBe(false);
-    expect(result.stdout).not.toContain("Modo copy sin --install-prod");
+    expect(result.stdout).not.toContain("Copy mode without --install-prod");
   }, 40_000);
 
   it("proyecto sin entry points: modo copy sin comparación contra la base", async () => {
@@ -82,7 +82,7 @@ describe("CLI: modo bundle vs copy", () => {
     expect(report.optimizedBytes).toBeGreaterThan(0);
     expect(report.unzippedBytes).toBeGreaterThan(0);
     expect(fs.existsSync(report.artifactPath)).toBe(true);
-    expect(result.stdout).toContain("Modo copy sin --install-prod");
+    expect(result.stdout).toContain("Copy mode without --install-prod");
   }, 40_000);
 });
 
@@ -105,8 +105,8 @@ describe("CLI: --json - (reporte por stdout)", () => {
     const report = JSON.parse(result.stdout);
     expect(report.mode).toBe("bundle");
     expect(report.s3.uploaded).toBe(false);
-    expect(result.stderr).toContain("Optimización");
-    expect(result.stderr).toContain("Proyecto:");
+    expect(result.stderr).toContain("Optimization");
+    expect(result.stderr).toContain("Project:");
   }, 40_000);
 
   it("falla por --max-mb: stdout sigue siendo un único JSON válido y el error va a stderr", async () => {
@@ -135,7 +135,7 @@ describe("CLI: --json - (reporte por stdout)", () => {
       const report = JSON.parse(result.stdout);
       expect(report.s3.uploaded).toBe(false);
       expect(report.s3).not.toHaveProperty("error");
-      expect(result.stderr).toContain("excede el límite --max-mb");
+      expect(result.stderr).toContain("exceeds the --max-mb limit");
       expect(s3.requests).toHaveLength(0);
     } finally {
       await s3.close();
@@ -195,7 +195,7 @@ describe.skipIf(process.platform === "win32")(
         );
 
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain("excede el límite --max-mb");
+        expect(result.stderr).toContain("exceeds the --max-mb limit");
         expect(leanpackTempEntries(privateTmp)).toEqual([]);
       } finally {
         await s3.close();
@@ -214,7 +214,7 @@ describe.skipIf(process.platform === "win32")(
         );
 
         expect(result.status).toBe(1);
-        expect(result.stdout).toContain("Error al subir a S3:");
+        expect(result.stdout).toContain("S3 upload failed:");
         expect(leanpackTempEntries(privateTmp)).toEqual([]);
       } finally {
         await s3.close();
@@ -230,7 +230,7 @@ describe.skipIf(process.platform === "win32")(
       });
 
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain("Error al ejecutar el comando");
+      expect(result.stderr).toContain("Command failed");
       expect(leanpackTempEntries(privateTmp)).toEqual([]);
     }, 40_000);
   },
