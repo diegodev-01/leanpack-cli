@@ -14,7 +14,7 @@ import {
   pruneUnwantedFiles,
 } from "./modules/bundle-optimizer/bundle-optimizer.js";
 import { collectFiles } from "./modules/bundle-optimizer/helpers/files-collecter.js";
-import { uploadToS3 } from "./modules/s3-uploader/s3-uploader.js";
+import { S3UploadError, uploadToS3 } from "./modules/s3-uploader/s3-uploader.js";
 import { decideUpload } from "./modules/s3-uploader/upload-plan.js";
 import {
   assertWithinMaxMb,
@@ -35,7 +35,14 @@ export interface CliOptions {
   installProd: boolean;
 }
 
+// Límites de Lambda en bytes, con MB binario (1024 * 1024) de size-limit.ts,
+// la misma unidad que --max-mb. Solo generan avisos por pantalla: no cambian
+// el código de salida, la decisión de subir a S3 ni el reporte JSON.
+// El presupuesto del usuario es --max-mb: ese sí bloquea la subida y sale con 1.
+
+// 50 MB: límite del zip al subirlo directo a Lambda (vía S3 no aplica).
 const LAMBDA_ZIP_LIMIT = 50 * MB;
+// 250 MB: límite descomprimido, incluyendo las capas (layers).
 const LAMBDA_UNZIPPED_LIMIT = 250 * MB;
 
 const PRUNE_PATTERNS = [
@@ -355,7 +362,7 @@ program
       }
 
       // El umbral --max-mb se evalúa antes de cualquier trabajo con S3.
-      // El error se lanza al final para que el reporte exista aunque falle.
+      // Los errores (límite o subida) se lanzan al final para que el reporte exista aunque falle.
       let limitError: MaxSizeExceededError | undefined;
       try {
         assertWithinMaxMb(archive.size, options.maxMb);
@@ -369,12 +376,19 @@ program
         bucket: string | null;
         key: string | null;
         uri: string | null;
+        error?: {
+          message: string;
+          code: string | null;
+          statusCode: number | null;
+        };
       } = {
         uploaded: false,
         bucket: options.bucket ?? null,
         key: null,
         uri: null,
       };
+
+      let uploadError: unknown;
 
       const uploadDecision = decideUpload({
         upload: options.upload,
@@ -389,21 +403,39 @@ program
         const key = cleanPrefix ? `${cleanPrefix}/${zipName}` : zipName;
 
         out(`\nSubiendo paquete a s3://${bucket}/${key}...`);
-        await uploadToS3({
-          filePath: finalZip,
-          bucket,
-          key,
-          maxBytes:
-            options.maxMb !== undefined ? options.maxMb * MB : undefined,
-        });
+        try {
+          await uploadToS3({
+            filePath: finalZip,
+            bucket,
+            key,
+            maxBytes:
+              options.maxMb !== undefined ? options.maxMb * MB : undefined,
+          });
 
-        s3Result = {
-          uploaded: true,
-          bucket,
-          key,
-          uri: `s3://${bucket}/${key}`,
-        };
-        out(`  - Subido correctamente a: ${s3Result.uri}`);
+          s3Result = {
+            uploaded: true,
+            bucket,
+            key,
+            uri: `s3://${bucket}/${key}`,
+          };
+          out(`  - Subido correctamente a: ${s3Result.uri}`);
+        } catch (error) {
+          uploadError = error;
+          const isS3Error = error instanceof S3UploadError;
+          const message = error instanceof Error ? error.message : String(error);
+          s3Result = {
+            uploaded: false,
+            bucket,
+            key,
+            uri: null,
+            error: {
+              message,
+              code: (isS3Error ? error.code : undefined) ?? null,
+              statusCode: (isS3Error ? error.statusCode : undefined) ?? null,
+            },
+          };
+          out(`  ! Error al subir a S3: ${message}`);
+        }
       } else if (uploadDecision === "skip-limit-exceeded") {
         out("  ! Subida a S3 omitida: el paquete excede --max-mb.");
       } else if (uploadDecision === "skip-no-upload") {
@@ -466,6 +498,7 @@ program
       }
 
       if (limitError) throw limitError;
+      if (uploadError !== undefined) throw uploadError;
     } finally {
       cleanupTempDir(bundlePath);
       cleanupTempDir(archiveTempDir);

@@ -51,7 +51,12 @@ interface SdkErrorLike {
 }
 
 function describeError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof Error) return error.message || error.name;
+  return String(error);
+}
+
+function isErrnoCode(error: unknown, code: string): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === code;
 }
 
 export async function uploadToS3({
@@ -63,21 +68,6 @@ export async function uploadToS3({
   contentType = "application/zip",
   client: injectedClient,
 }: UploadToS3Params): Promise<void> {
-  let fileSize: number;
-  try {
-    const stats = await fs.promises.stat(filePath);
-    if (!stats.isFile()) {
-      throw new Error("No es un archivo regular.");
-    }
-    fileSize = stats.size;
-  } catch (error) {
-    throw new S3UploadError(`No se encontró el archivo a subir: ${filePath}`, {
-      bucket,
-      key,
-      cause: error,
-    });
-  }
-
   if (!bucket.trim()) {
     throw new S3UploadError("El nombre del bucket de S3 no puede estar vacío.", {
       bucket,
@@ -91,6 +81,24 @@ export async function uploadToS3({
     });
   }
 
+  let stats: fs.Stats;
+  try {
+    stats = await fs.promises.stat(filePath);
+  } catch (error) {
+    const message = isErrnoCode(error, "ENOENT")
+      ? `No se encontró el archivo a subir: ${filePath}`
+      : `No se pudo leer el archivo a subir: ${filePath}: ${describeError(error)}`;
+    throw new S3UploadError(message, { bucket, key, cause: error });
+  }
+  if (!stats.isFile()) {
+    throw new S3UploadError(
+      `La ruta a subir no es un archivo regular: ${filePath}`,
+      { bucket, key },
+    );
+  }
+  const fileSize = stats.size;
+
+  // Nada toca la red ni abre el archivo hasta que pasa la validación de tamaño.
   if (maxBytes !== undefined && fileSize > maxBytes) {
     throw new MaxSizeExceededError(fileSize, maxBytes / MB);
   }

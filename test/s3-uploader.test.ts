@@ -175,4 +175,129 @@ describe("uploadToS3", () => {
     ).rejects.toBeInstanceOf(S3UploadError);
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("sube cuando maxBytes es mayor que el archivo y envía el ContentLength correcto", async () => {
+    const { client, send } = createFakeClient();
+    send.mockResolvedValue({});
+
+    await uploadToS3({
+      filePath: zipPath,
+      bucket: "b",
+      key: "k",
+      maxBytes: content.length * 10,
+      client,
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const command = send.mock.calls[0]?.[0] as PutObjectCommand;
+    expect(command.input.ContentLength).toBe(content.length);
+  });
+
+  it("destruye el stream de lectura cuando send rechaza", async () => {
+    const { client, send } = createFakeClient();
+    send.mockRejectedValue(new Error("boom"));
+    const spy = vi.spyOn(fs, "createReadStream");
+
+    try {
+      await expect(
+        uploadToS3({ filePath: zipPath, bucket: "b", key: "k", client }),
+      ).rejects.toBeInstanceOf(S3UploadError);
+
+      expect(spy).toHaveBeenCalledTimes(1);
+      const stream = spy.mock.results[0]?.value as fs.ReadStream;
+      expect(stream.destroyed).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("envuelve rechazos que no son Error usando String(error) y conserva la causa", async () => {
+    const { client, send } = createFakeClient();
+    send.mockRejectedValue("timeout");
+
+    const error = (await uploadToS3({
+      filePath: zipPath,
+      bucket: "b",
+      key: "k",
+      client,
+    }).catch((e: unknown) => e)) as S3UploadError;
+
+    expect(error).toBeInstanceOf(S3UploadError);
+    expect(error.message).toBe("Error al subir s3://b/k: timeout");
+    expect(error.statusCode).toBeUndefined();
+    expect(error.cause).toBe("timeout");
+  });
+
+  it("usa el name del error cuando el mensaje está vacío", async () => {
+    const { client, send } = createFakeClient();
+    const sdkError = Object.assign(new Error(""), { name: "NoSuchBucket" });
+    send.mockRejectedValue(sdkError);
+
+    const error = (await uploadToS3({
+      filePath: zipPath,
+      bucket: "b",
+      key: "k",
+      client,
+    }).catch((e: unknown) => e)) as S3UploadError;
+
+    expect(error).toBeInstanceOf(S3UploadError);
+    expect(error.message).toMatch(/: NoSuchBucket$/);
+    expect(error.code).toBe("NoSuchBucket");
+  });
+
+  it("informa un mensaje específico cuando la ruta no es un archivo regular", async () => {
+    const { client, send } = createFakeClient();
+
+    const error = (await uploadToS3({
+      filePath: tmpDir,
+      bucket: "b",
+      key: "k",
+      client,
+    }).catch((e: unknown) => e)) as S3UploadError;
+
+    expect(error).toBeInstanceOf(S3UploadError);
+    expect(error.message).toBe(
+      `La ruta a subir no es un archivo regular: ${tmpDir}`,
+    );
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("informa un mensaje distinto de 'no encontrado' ante otros errores de stat", async () => {
+    const { client, send } = createFakeClient();
+    const eacces = Object.assign(new Error("permission denied"), {
+      code: "EACCES",
+    });
+    const spy = vi.spyOn(fs.promises, "stat").mockRejectedValue(eacces);
+
+    try {
+      const error = (await uploadToS3({
+        filePath: zipPath,
+        bucket: "b",
+        key: "k",
+        client,
+      }).catch((e: unknown) => e)) as S3UploadError;
+
+      expect(error).toBeInstanceOf(S3UploadError);
+      expect(error.message).toBe(
+        `No se pudo leer el archivo a subir: ${zipPath}: permission denied`,
+      );
+      expect(error.cause).toBe(eacces);
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("valida bucket y key antes de consultar el archivo", async () => {
+    const { client, send } = createFakeClient();
+    const missing = path.join(tmpDir, "no-existe.zip");
+
+    await expect(
+      uploadToS3({ filePath: missing, bucket: "  ", key: "k", client }),
+    ).rejects.toThrow("El nombre del bucket de S3 no puede estar vacío.");
+    await expect(
+      uploadToS3({ filePath: missing, bucket: "b", key: "", client }),
+    ).rejects.toThrow("La clave (key) de S3 no puede estar vacía.");
+    expect(send).not.toHaveBeenCalled();
+  });
 });

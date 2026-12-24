@@ -15,6 +15,12 @@ describe("assertWithinMaxMb", () => {
     expect(() => assertWithinMaxMb(5 * MB, 5)).not.toThrow();
   });
 
+  it("lanza MaxSizeExceededError con 1 byte por encima del límite", () => {
+    expect(() => assertWithinMaxMb(5 * MB + 1, 5)).toThrow(
+      MaxSizeExceededError,
+    );
+  });
+
   it("lanza MaxSizeExceededError cuando excede el límite", () => {
     const sizeBytes = 5 * MB + 1024 * 100;
     let caught: unknown;
